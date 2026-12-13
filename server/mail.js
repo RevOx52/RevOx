@@ -1,29 +1,32 @@
 require("dotenv").config();
 
-const { Resend } = require("resend");
-
-const apiKey = process.env.RESEND_API_KEY;
-const resend = apiKey ? new Resend(apiKey) : null;
+const nodemailer = require("nodemailer");
 
 module.exports = async function sendCode(email, code) {
-    if (!resend) {
-        throw new Error(
-            "Email service is not configured: RESEND_API_KEY is missing"
-        );
+    const user = process.env.GMAIL_USER;
+    const appPassword = process.env.GMAIL_APP_PASSWORD;
+
+    if (!user || !appPassword) {
+        throw new Error("Gmail SMTP credentials are not configured");
     }
 
-    const result = await resend.emails.send({
-        from: "RevOx <onboarding@resend.dev>",
+    const transporter = nodemailer.createTransport({
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
+        auth: {
+            user,
+            pass: appPassword.replace(/\s/g, "")
+        }
+    });
+
+    const result = await transporter.sendMail({
+        from: `RevOx <${user}>`,
         to: email,
         subject: "RevOx verification code",
         text: `Your RevOx verification code: ${code}`
     });
 
-    if (result.error) {
-        console.error("Email delivery failed:", result.error.message);
-        throw new Error("Could not send verification email");
-    }
-
-    console.log("Verification email accepted by Resend");
+    console.log("Verification email sent through Gmail");
     return result;
 };
