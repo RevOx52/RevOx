@@ -1,32 +1,47 @@
-require("dotenv").config();
-
-const nodemailer = require("nodemailer");
-
 module.exports = async function sendCode(email, code) {
-    const user = process.env.GMAIL_USER;
-    const appPassword = process.env.GMAIL_APP_PASSWORD;
+    const apiKey = process.env.SL_API_KEY;
+    const from = process.env.SL_FROM;
 
-    if (!user || !appPassword) {
-        throw new Error("Gmail SMTP credentials are not configured");
+    if (!apiKey || !from) {
+        throw new Error("Sendliberty credentials are not configured");
     }
 
-    const transporter = nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 465,
-        secure: true,
-        auth: {
-            user,
-            pass: appPassword.replace(/\s/g, "")
-        }
+    const response = await fetch("https://sendliberty.com/api/send", {
+        method: "POST",
+        headers: {
+            "Authorization": `Bearer ${apiKey}`,
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            from: `RevOx <${from}>`,
+            to: email,
+            subject: "Код подтверждения RevOx",
+            text: `Твой код подтверждения RevOx: ${code}\n\nЕсли ты не регистрировался в RevOx, просто проигнорируй это письмо.`,
+            html: `
+                <div style="font-family:Arial,sans-serif">
+                    <h2>RevOx</h2>
+                    <p>Твой код подтверждения:</p>
+                    <h1 style="letter-spacing:6px">${code}</h1>
+                    <p>Если ты не регистрировался в RevOx, проигнорируй это письмо.</p>
+                </div>
+            `
+        })
     });
 
-    const result = await transporter.sendMail({
-        from: `RevOx <${user}>`,
-        to: email,
-        subject: "RevOx verification code",
-        text: `Your RevOx verification code: ${code}`
-    });
+    const raw = await response.text();
+    let result;
 
-    console.log("Verification email sent through Gmail");
+    try {
+        result = JSON.parse(raw);
+    } catch {
+        result = null;
+    }
+
+    if (!response.ok) {
+        console.error("Sendliberty error:", response.status, raw);
+        throw new Error(`Sendliberty request failed (${response.status})`);
+    }
+
+    console.log("Verification email accepted by Sendliberty");
     return result;
 };
