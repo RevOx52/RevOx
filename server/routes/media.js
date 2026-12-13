@@ -1,0 +1,272 @@
+const express = require("express");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const multer = require("multer");
+
+const auth = require("../middleware/auth");
+const database = require("../database");
+
+const router = express.Router();
+
+const uploadDir = path.join(__dirname, "../uploads");
+
+fs.mkdirSync(uploadDir, { recursive: true });
+
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 25 * 1024 * 1024,
+        files: 1
+    },
+    fileFilter: (req, file, callback) => {
+        const allowed = [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "video/mp4",
+            "video/webm"
+        ];
+
+        callback(null, allowed.includes(file.mimetype));
+    }
+});
+
+function validId(value) {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+function detectFile(buffer) {
+    if (
+        buffer.length >= 8 &&
+        buffer.subarray(0, 8).equals(
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+        )
+    ) return { type: "image", extension: "png", mime: "image/png" };
+
+    if (
+        buffer.length >= 3 &&
+        buffer[0] === 0xFF &&
+        buffer[1] === 0xD8 &&
+        buffer[2] === 0xFF
+    ) return { type: "image", extension: "jpg", mime: "image/jpeg" };
+
+    if (
+        buffer.length >= 12 &&
+        buffer.toString("ascii", 0, 4) === "RIFF" &&
+        buffer.toString("ascii", 8, 12) === "WEBP"
+    ) return { type: "image", extension: "webp", mime: "image/webp" };
+
+    if (
+        buffer.length >= 12 &&
+        buffer.toString("ascii", 4, 8) === "ftyp"
+    ) return { type: "video", extension: "mp4", mime: "video/mp4" };
+
+    if (
+        buffer.length >= 4 &&
+        buffer.subarray(0, 4).equals(
+            Buffer.from([0x1A, 0x45, 0xDF, 0xA3])
+        )
+    ) return { type: "video", extension: "webm", mime: "video/webm" };
+
+    return null;
+}
+
+function parseUpload(req, res, next) {
+    upload.single("file")(req, res, error => {
+        if (error) {
+            const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+            return res.status(status).json({
+                success: false,
+                message: status === 413
+                    ? "File is too large (maximum 25 MB)"
+                    : "Could not process uploaded file"
+            });
+        }
+        next();
+    });
+}
+
+// Загрузка фото или видео в чат.
+router.post("/send", auth, parseUpload, async (req, res) => {
+    const chatId = validId(req.body?.chatId);
+    const file = req.file;
+
+    if (!chatId || !file) {
+        return res.status(400).json({
+            success: false,
+            message: "Valid chatId and file are required"
+        });
+    }
+
+    const detected = detectFile(file.buffer);
+
+    if (!detected || detected.mime !== file.mimetype) {
+        return res.status(400).json({
+            success: false,
+            message: "File content does not match its format"
+        });
+    }
+
+    if (detected.type === "image" && file.size > 10 * 1024 * 1024) {
+        return res.status(413).json({
+            success: false,
+            message: "Image is too large (maximum 10 MB)"
+        });
+    }
+
+    const userId = Number(req.user.id);
+
+    let filename;
+    let filepath;
+    let client;
+
+    try {
+        const membership = await database.query(
+            `SELECT id
+             FROM chat_members
+             WHERE chat_id = $1 AND user_id = $2
+             LIMIT 1`,
+            [chatId, userId]
+        );
+
+        if (!membership.length) {
+            return res.status(403).json({
+                success: false,
+                message: "You are not a member of this chat"
+            });
+        }
+
+        filename = crypto.randomBytes(24).toString("hex") +
+            "." + detected.extension;
+
+        filepath = path.join(uploadDir, filename);
+
+        await fs.promises.writeFile(filepath, file.buffer, {
+            flag: "wx"
+        });
+
+        client = await database.getPool().connect();
+
+        await client.query("BEGIN");
+
+        const mediaResult = await client.query(
+            `INSERT INTO media_files
+                (chat_id, sender_id, filename, mime_type, size_bytes)
+             VALUES ($1, $2, $3, $4, $5)
+             RETURNING id`,
+            [chatId, userId, filename, detected.mime, file.size]
+        );
+
+        const mediaId = mediaResult.rows[0].id;
+
+        const messageResult = await client.query(
+            `INSERT INTO messages
+                (chat_id, sender_id, text, "read", type, media_id)
+             VALUES ($1, $2, '', 0, $3, $4)
+             RETURNING *`,
+            [chatId, userId, detected.type, mediaId]
+        );
+
+        await client.query("COMMIT");
+
+        const message = messageResult.rows[0];
+
+        message.media = {
+            id: mediaId,
+            mime_type: detected.mime,
+            size_bytes: file.size,
+            url: "/api/media/file/" + mediaId
+        };
+
+        if (req.io) {
+            req.io.to("chat_" + chatId).emit("new_message", message);
+        }
+
+        return res.json({
+            success: true,
+            message
+        });
+
+    } catch (error) {
+        if (client) {
+            await client.query("ROLLBACK").catch(() => {});
+        }
+
+        if (filepath) {
+            await fs.promises.unlink(filepath).catch(() => {});
+        }
+
+        console.error("Media upload failed:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not upload media"
+        });
+
+    } finally {
+        if (client) client.release();
+    }
+});
+
+// Получение файла: только участникам соответствующего чата.
+router.get("/file/:id", auth, async (req, res) => {
+    const mediaId = validId(req.params.id);
+
+    if (!mediaId) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid media ID"
+        });
+    }
+
+    try {
+        const rows = await database.query(
+            `SELECT m.filename, m.mime_type, m.chat_id
+             FROM media_files m
+             JOIN chat_members cm ON cm.chat_id = m.chat_id
+             WHERE m.id = $1 AND cm.user_id = $2
+             LIMIT 1`,
+            [mediaId, Number(req.user.id)]
+        );
+
+        if (!rows.length) {
+            return res.status(404).json({
+                success: false,
+                message: "File not found"
+            });
+        }
+
+        const filepath = path.resolve(uploadDir, rows[0].filename);
+
+        if (!filepath.startsWith(uploadDir + path.sep)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid file path"
+            });
+        }
+
+        return res.sendFile(filepath, {
+            headers: {
+                "Content-Type": rows[0].mime_type,
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "inline"
+            }
+        }, error => {
+            if (error && !res.headersSent) {
+                res.status(error.statusCode || 404).end();
+            }
+        });
+
+    } catch (error) {
+        console.error("Media retrieval failed:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not retrieve file"
+        });
+    }
+});
+
+module.exports = router;

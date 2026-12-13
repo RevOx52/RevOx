@@ -71,11 +71,33 @@ async function init() {
                 "read" INTEGER DEFAULT 0
             );
 
+            CREATE TABLE IF NOT EXISTS media_files (
+                id BIGSERIAL PRIMARY KEY,
+                chat_id BIGINT NOT NULL
+                    REFERENCES chats(id) ON DELETE CASCADE,
+                sender_id BIGINT NOT NULL
+                    REFERENCES users(id),
+                filename TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                size_bytes BIGINT NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            );
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'text';
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS media_id BIGINT
+                REFERENCES media_files(id) ON DELETE SET NULL;
+
             CREATE INDEX IF NOT EXISTS idx_chat_members_user
                 ON chat_members(user_id);
 
             CREATE INDEX IF NOT EXISTS idx_messages_chat
                 ON messages(chat_id, id);
+
+            CREATE INDEX IF NOT EXISTS idx_media_files_chat
+                ON media_files(chat_id, id);
         `);
 
         console.log("PostgreSQL database initialized");

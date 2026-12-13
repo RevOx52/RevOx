@@ -31,6 +31,13 @@ type Chat = {
 
 type Contact = User;
 
+type Media = {
+  id: number;
+  mime_type: string;
+  size_bytes: number;
+  url: string;
+};
+
 type Message = {
   id: number;
   chat_id: number;
@@ -38,6 +45,8 @@ type Message = {
   text: string;
   created_at: string;
   read?: number;
+  type?: "text" | "image" | "video";
+  media?: Media | null;
 };
 
 async function request<T>(
@@ -90,6 +99,59 @@ function formatTime(value?: string) {
   });
 }
 
+function MediaPreview({ media, token }: { media: Media; token: string }) {
+  const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = "";
+
+    fetch(`${API}${media.url}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(response => {
+        if (!response.ok) throw new Error("Не удалось загрузить файл");
+        return response.blob();
+      })
+      .then(blob => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [media.url, token]);
+
+  if (failed) return <div>Не удалось загрузить файл</div>;
+  if (!src) return <div>Загрузка файла...</div>;
+
+  if (media.mime_type.startsWith("video/")) {
+    return (
+      <video
+        src={src}
+        controls
+        playsInline
+        style={{ display: "block", maxWidth: "100%", maxHeight: 360, borderRadius: 12, marginBottom: 8 }}
+      />
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt="Изображение"
+      style={{ display: "block", maxWidth: "100%", maxHeight: 360, objectFit: "contain", borderRadius: 12, marginBottom: 8 }}
+    />
+  );
+}
+
 export default function App() {
   const [token, setToken] = useState(
     () => localStorage.getItem("revox_token") || ""
@@ -113,6 +175,8 @@ export default function App() {
   const [activeChat, setActiveChat] = useState<number | null>(null);
   const [messages, setMessages] = useState<Record<number, Message[]>>({});
   const [message, setMessage] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState("chats");
   const [search, setSearch] = useState("");
@@ -313,9 +377,18 @@ export default function App() {
 
       setChats(prev => prev.map(chat =>
         chat.id === chatId
-          ? { ...chat, last_message: incoming.text }
+          ? {
+              ...chat,
+              last_message: incoming.text ||
+                (incoming.type === "video" ? "Видео" :
+                  incoming.type === "image" ? "Фото" : chat.last_message)
+            }
           : chat
       ));
+
+      if (incoming.media || incoming.type === "image" || incoming.type === "video") {
+        loadMessages(chatId);
+      }
     });
 
     return () => {
@@ -426,6 +499,67 @@ export default function App() {
     } catch (err) {
       setMessage(text);
       setError(err instanceof Error ? err.message : "Не удалось отправить сообщение.");
+    }
+  }
+
+  async function sendMedia(file: File) {
+    if (!activeChat || !token) return;
+
+    const allowed = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "video/mp4",
+      "video/webm"
+    ];
+
+    if (!allowed.includes(file.type)) {
+      setError("Поддерживаются JPG, PNG, WebP, MP4 и WebM.");
+      return;
+    }
+
+    if (file.size > 25 * 1024 * 1024) {
+      setError("Размер файла не должен превышать 25 МБ.");
+      return;
+    }
+
+    const chatId = activeChat;
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("chatId", String(chatId));
+
+    setUploading(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API}/api/media/send`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`
+        },
+        body: formData
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || "Не удалось отправить файл.");
+      }
+
+      await loadMessages(chatId);
+
+      setChats(prev => prev.map(chat =>
+        chat.id === chatId
+          ? {
+              ...chat,
+              last_message: file.type.startsWith("video/") ? "Видео" : "Фото"
+            }
+          : chat
+      ));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка отправки файла.");
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -763,7 +897,8 @@ export default function App() {
                   return (
                     <div className={`message-row ${mine ? "mine" : ""}`} key={msg.id}>
                       <div className="message-bubble">
-                        <p>{msg.text}</p>
+                        {msg.media && <MediaPreview media={msg.media} token={token} />}
+                        {msg.text && <p>{msg.text}</p>}
                         <div className="message-meta">
                           <time>{formatTime(msg.created_at)}</time>
                           {mine && <CheckCheck size={14} />}
@@ -776,8 +911,25 @@ export default function App() {
             </div>
 
             <form className="composer" onSubmit={sendMessage}>
-              <button type="button" className="icon-button" title="Прикрепить файл">
-                <Paperclip size={20} />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                hidden
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (file) sendMedia(file);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="icon-button"
+                title="Прикрепить фото или видео"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploading ? <LoaderCircle className="spin" size={20} /> : <Paperclip size={20} />}
               </button>
               <input
                 value={message}

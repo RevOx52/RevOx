@@ -23,7 +23,7 @@ function validLimit(value) {
     return Math.min(Math.max(number, 1), 100);
 }
 
-// Отправка сообщения.
+// Отправка текстового сообщения.
 router.post("/send", auth, async (req, res) => {
     const chatId = validId(req.body?.chatId);
     const text = typeof req.body?.text === "string"
@@ -47,7 +47,6 @@ router.post("/send", auth, async (req, res) => {
     try {
         const userId = Number(req.user.id);
 
-        // Проверяем участие пользователя в чате.
         const membership = await database.query(
             `SELECT id
              FROM chat_members
@@ -63,7 +62,6 @@ router.post("/send", auth, async (req, res) => {
             });
         }
 
-        // Сразу получаем именно созданное сообщение.
         const inserted = await database.query(
             `INSERT INTO messages
                 (chat_id, sender_id, text, "read")
@@ -78,12 +76,10 @@ router.post("/send", auth, async (req, res) => {
             throw new Error("Inserted message could not be retrieved");
         }
 
-        // Отправляем сообщение участникам через Socket.IO.
         if (req.io) {
             req.io.to("chat_" + chatId).emit("new_message", data);
         }
 
-        // Push-уведомления не должны влиять на сохранение сообщения.
         try {
             const recipients = await database.query(
                 `SELECT u.id, u.push_token
@@ -101,7 +97,7 @@ router.post("/send", auth, async (req, res) => {
                     await firebase.messaging().send({
                         token: receiver.push_token,
                         notification: {
-                            title: "🦆 RevOx",
+                            title: "RevOx",
                             body: text.slice(0, 200)
                         },
                         data: {
@@ -138,7 +134,7 @@ router.post("/send", auth, async (req, res) => {
     }
 });
 
-// История сообщений с пагинацией.
+// История сообщений с информацией о медиа.
 router.get("/:chatId", auth, async (req, res) => {
     const chatId = validId(req.params.chatId);
     const beforeId = req.query.before
@@ -156,7 +152,6 @@ router.get("/:chatId", auth, async (req, res) => {
     try {
         const userId = Number(req.user.id);
 
-        // Доступ только участникам чата.
         const membership = await database.query(
             `SELECT id
              FROM chat_members
@@ -172,24 +167,33 @@ router.get("/:chatId", auth, async (req, res) => {
             });
         }
 
-        // Загружаем limit + 1, чтобы узнать, есть ли следующая страница.
         let result;
 
         if (beforeId) {
             result = await database.query(
-                `SELECT *
-                 FROM messages
-                 WHERE chat_id = $1 AND id < $2
-                 ORDER BY id DESC
+                `SELECT
+                    msg.*,
+                    mf.id AS media_file_id,
+                    mf.mime_type AS media_mime_type,
+                    mf.size_bytes AS media_size_bytes
+                 FROM messages msg
+                 LEFT JOIN media_files mf ON mf.id = msg.media_id
+                 WHERE msg.chat_id = $1 AND msg.id < $2
+                 ORDER BY msg.id DESC
                  LIMIT $3`,
                 [chatId, beforeId, limit + 1]
             );
         } else {
             result = await database.query(
-                `SELECT *
-                 FROM messages
-                 WHERE chat_id = $1
-                 ORDER BY id DESC
+                `SELECT
+                    msg.*,
+                    mf.id AS media_file_id,
+                    mf.mime_type AS media_mime_type,
+                    mf.size_bytes AS media_size_bytes
+                 FROM messages msg
+                 LEFT JOIN media_files mf ON mf.id = msg.media_id
+                 WHERE msg.chat_id = $1
+                 ORDER BY msg.id DESC
                  LIMIT $2`,
                 [chatId, limit + 1]
             );
@@ -201,8 +205,27 @@ router.get("/:chatId", auth, async (req, res) => {
             result.pop();
         }
 
-        // Возвращаем сообщения в привычном порядке: старые → новые.
-        const messages = result.reverse();
+        const messages = result.reverse().map(msg => {
+            const {
+                media_file_id,
+                media_mime_type,
+                media_size_bytes,
+                ...message
+            } = msg;
+
+            if (media_file_id) {
+                message.media = {
+                    id: media_file_id,
+                    mime_type: media_mime_type,
+                    size_bytes: media_size_bytes,
+                    url: "/api/media/file/" + media_file_id
+                };
+            } else {
+                message.media = null;
+            }
+
+            return message;
+        });
 
         const nextCursor = hasMore && messages.length
             ? messages[0].id
