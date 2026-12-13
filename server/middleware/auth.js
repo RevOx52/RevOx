@@ -6,6 +6,7 @@ require("dotenv").config();
 async function auth(req, res, next) {
     const header = req.headers.authorization;
 
+    // Проверяем наличие заголовка.
     if (!header) {
         return res.status(401).json({
             success: false,
@@ -13,9 +14,14 @@ async function auth(req, res, next) {
         });
     }
 
-    const parts = header.split(" ");
+    // Строгий формат Bearer.
+    const parts = header.trim().split(/\s+/);
 
-    if (parts.length !== 2 || parts[0] !== "Bearer" || !parts[1]) {
+    if (
+        parts.length !== 2 ||
+        parts[0].toLowerCase() !== "bearer" ||
+        !parts[1]
+    ) {
         return res.status(401).json({
             success: false,
             message: "Invalid authorization format"
@@ -27,12 +33,21 @@ async function auth(req, res, next) {
             throw new Error("JWT_SECRET is not configured");
         }
 
+        // Проверяем подпись и срок действия JWT.
         const decoded = jwt.verify(
             parts[1],
-            process.env.JWT_SECRET
+            process.env.JWT_SECRET,
+            {
+                algorithms: ["HS256"]
+            }
         );
 
-        if (!decoded.email || typeof decoded.email !== "string") {
+        // Проверяем содержимое токена.
+        if (
+            !decoded ||
+            typeof decoded.email !== "string" ||
+            !decoded.email.trim()
+        ) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid token payload"
@@ -41,10 +56,15 @@ async function auth(req, res, next) {
 
         await database.init();
 
-        const email = decoded.email.replace(/'/g, "''");
+        // Ищем пользователя безопасным параметризованным запросом.
+        const email = decoded.email.trim().toLowerCase();
 
         const users = await database.query(
-            `SELECT id, email FROM users WHERE email = '${email}' LIMIT 1`
+            `SELECT id, email
+             FROM users
+             WHERE email = $1
+             LIMIT 1`,
+            [email]
         );
 
         if (!users.length) {
@@ -54,28 +74,46 @@ async function auth(req, res, next) {
             });
         }
 
+        const user = users[0];
+        const userId = Number(user.id);
+
+        if (!Number.isSafeInteger(userId) || userId <= 0) {
+            console.error("Invalid user ID in database");
+
+            return res.status(500).json({
+                success: false,
+                message: "Authentication failed"
+            });
+        }
+
+        // Информация о подтверждённом пользователе.
         req.user = {
             ...decoded,
-            id: users[0].id,
-            email: users[0].email
+            id: userId,
+            email: user.email
         };
 
+        // Передаём управление следующему обработчику.
         return next();
+
     } catch (error) {
         if (error.message === "JWT_SECRET is not configured") {
             console.error("Authentication configuration error");
+
             return res.status(500).json({
                 success: false,
                 message: "Authentication service unavailable"
             });
         }
 
-        if (error.name === "JsonWebTokenError" ||
+        if (
+            error.name === "JsonWebTokenError" ||
             error.name === "TokenExpiredError" ||
-            error.name === "NotBeforeError") {
+            error.name === "NotBeforeError"
+        ) {
             return res.status(401).json({
                 success: false,
-                message: "Invalid token"
+                message: "Invalid or expired token"
             });
         }
 

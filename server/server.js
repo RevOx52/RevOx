@@ -11,6 +11,8 @@ const authRoute = require("./routes/auth");
 const userRoute = require("./routes/user");
 const chatsRoute = require("./routes/chats");
 const messagesRoute = require("./routes/messages");
+const notificationsRoute = require("./routes/notifications");
+const uploadRoute = require("./routes/upload");
 
 
 const {
@@ -136,8 +138,15 @@ app.use(
     messagesRoute
 );
 
+app.use(
+    "/api/notifications",
+    notificationsRoute
+);
 
 
+
+
+app.use("/api/upload", uploadRoute);
 
 // Ошибки
 

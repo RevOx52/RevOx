@@ -1,74 +1,37 @@
 const express = require("express");
-
 const database = require("../database");
-
 const auth = require("../middleware/auth");
 
 const router = express.Router();
 
+router.get("/unread", auth, async (req, res) => {
+    try {
+        const userId = Number(req.user.id);
 
+        const data = await database.query(
+            `SELECT COUNT(*)::int AS count
+             FROM messages m
+             JOIN chat_members cm
+               ON cm.chat_id = m.chat_id
+             WHERE cm.user_id = $1
+               AND m.sender_id != $1
+               AND m."read" = 0`,
+            [userId]
+        );
 
-router.get("/unread", auth, async(req,res)=>{
+        return res.json({
+            success: true,
+            count: data[0]?.count || 0
+        });
 
-try{
+    } catch (error) {
+        console.error("Unread notifications error:", error.message);
 
-
-const data =
-await database.query(`
-
-SELECT
-
-COUNT(*) as count
-
-FROM messages
-
-JOIN chat_members
-
-ON chat_members.chat_id=messages.chat_id
-
-
-WHERE
-
-chat_members.user_id=${req.user.id}
-
-AND
-
-messages.sender_id!=${req.user.id}
-
-AND
-
-messages.read=0
-
-
-`);
-
-
-
-res.json({
-
-success:true,
-
-count:data[0]?.count || 0
-
+        return res.status(500).json({
+            success: false,
+            message: "Could not load notifications"
+        });
+    }
 });
 
-
-
-}catch(e){
-
-console.log(e);
-
-res.status(500).json({
-
-success:false
-
-});
-
-}
-
-
-});
-
-
-
-module.exports=router;
+module.exports = router;

@@ -17,6 +17,7 @@
     "firebase-admin": "^14.2.0",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^9.0.3",
+    "pg": "^8.23.1",
     "resend": "^6.17.2",
     "socket.io": "^4.8.3",
     "sql.js": "^1.17.0"

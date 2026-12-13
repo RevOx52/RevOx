@@ -1,171 +1,116 @@
-const initSqlJs = require("sql.js");
-const fs = require("fs");
-const path = require("path");
+const { Pool } = require("pg");
 
-const dbPath = path.resolve(process.cwd(), "users.db");
-
-let db;
+let pool;
 let initPromise;
 
-function columns(table) {
-    const result = db.exec(`PRAGMA table_info("${table}")`);
-    return result.length ? result[0].values.map(row => row[1]) : [];
-}
-
-function addColumnIfMissing(table, column, definition) {
-    if (!columns(table).includes(column)) {
-        db.run(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${definition}`);
+function getPool() {
+    if (!process.env.DATABASE_URL) {
+        throw new Error("DATABASE_URL is not configured");
     }
-}
 
-function saveDatabase() {
-    const tempPath = `${dbPath}.tmp`;
-    fs.writeFileSync(tempPath, Buffer.from(db.export()));
-    fs.renameSync(tempPath, dbPath);
+    if (!pool) {
+        pool = new Pool({
+            connectionString: process.env.DATABASE_URL,
+            max: 5,
+            idleTimeoutMillis: 30000,
+            connectionTimeoutMillis: 10000
+        });
+
+        pool.on("error", error => {
+            console.error("PostgreSQL pool error:", error.message);
+        });
+    }
+
+    return pool;
 }
 
 async function init() {
-    if (db) return;
-    if (initPromise) return initPromise;
+    if (initPromise) {
+        return initPromise;
+    }
 
     initPromise = (async () => {
-        const SQL = await initSqlJs({
-            locateFile: file =>
-                path.join(path.dirname(require.resolve("sql.js")), file)
-        });
+        const db = getPool();
 
-        if (fs.existsSync(dbPath)) {
-            db = new SQL.Database(fs.readFileSync(dbPath));
-        } else {
-            db = new SQL.Database();
-        }
-
-        db.run(`
+        await db.query(`
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 email TEXT UNIQUE NOT NULL,
                 username TEXT UNIQUE,
                 first_name TEXT,
                 last_name TEXT,
                 avatar TEXT,
                 password TEXT,
-                created_at TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
                 push_token TEXT
             );
 
             CREATE TABLE IF NOT EXISTS chats (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                created_at TEXT
+                id BIGSERIAL PRIMARY KEY,
+                created_at TIMESTAMPTZ DEFAULT NOW()
             );
 
             CREATE TABLE IF NOT EXISTS chat_members (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                chat_id INTEGER,
-                user_id INTEGER,
-                last_read INTEGER DEFAULT 0
+                id BIGSERIAL PRIMARY KEY,
+                chat_id BIGINT NOT NULL
+                    REFERENCES chats(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL
+                    REFERENCES users(id) ON DELETE CASCADE,
+                last_read BIGINT DEFAULT 0,
+                UNIQUE(chat_id, user_id)
             );
 
             CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                chat_id INTEGER,
-                sender_id INTEGER,
-                text TEXT,
-                created_at TEXT,
-                read INTEGER DEFAULT 0
+                id BIGSERIAL PRIMARY KEY,
+                chat_id BIGINT NOT NULL
+                    REFERENCES chats(id) ON DELETE CASCADE,
+                sender_id BIGINT NOT NULL
+                    REFERENCES users(id),
+                text TEXT NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                "read" INTEGER DEFAULT 0
             );
+
+            CREATE INDEX IF NOT EXISTS idx_chat_members_user
+                ON chat_members(user_id);
+
+            CREATE INDEX IF NOT EXISTS idx_messages_chat
+                ON messages(chat_id, id);
         `);
 
-        addColumnIfMissing("users", "username", "TEXT");
-        addColumnIfMissing("users", "avatar", "TEXT");
-        addColumnIfMissing("users", "push_token", "TEXT");
-        addColumnIfMissing("messages", "read", "INTEGER DEFAULT 0");
-        addColumnIfMissing("chat_members", "last_read", "INTEGER DEFAULT 0");
-
-        const chatColumns = columns("chats");
-
-        if (chatColumns.includes("user1") && chatColumns.includes("user2")) {
-            db.run("BEGIN TRANSACTION");
-
-            try {
-                db.run(`
-                    CREATE TABLE chats_new (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        created_at TEXT
-                    );
-
-                    INSERT INTO chats_new (id, created_at)
-                    SELECT id, created_at FROM chats;
-
-                    INSERT INTO chat_members (chat_id, user_id)
-                    SELECT c.id, c.user1
-                    FROM chats c
-                    WHERE c.user1 IS NOT NULL
-                      AND NOT EXISTS (
-                        SELECT 1 FROM chat_members m
-                        WHERE m.chat_id = c.id AND m.user_id = c.user1
-                      );
-
-                    INSERT INTO chat_members (chat_id, user_id)
-                    SELECT c.id, c.user2
-                    FROM chats c
-                    WHERE c.user2 IS NOT NULL
-                      AND c.user2 != c.user1
-                      AND NOT EXISTS (
-                        SELECT 1 FROM chat_members m
-                        WHERE m.chat_id = c.id AND m.user_id = c.user2
-                      );
-
-                    DROP TABLE chats;
-                    ALTER TABLE chats_new RENAME TO chats;
-                `);
-
-                db.run("COMMIT");
-            } catch (error) {
-                db.run("ROLLBACK");
-                throw error;
-            }
-        }
-
-        saveDatabase();
+        console.log("PostgreSQL database initialized");
     })();
 
     try {
         await initPromise;
     } catch (error) {
-        db = undefined;
+        initPromise = null;
         throw error;
-    } finally {
-        initPromise = undefined;
     }
 }
 
-async function query(sql) {
-    if (!db) {
-        throw new Error("Database is not initialized. Call database.init() first.");
-    }
-
-    const statement = db.prepare(sql);
-    const rows = [];
-
-    try {
-        while (statement.step()) {
-            rows.push(statement.getAsObject());
-        }
-    } finally {
-        statement.free();
-    }
-
-    return rows;
+async function query(sql, params = []) {
+    const result = await getPool().query(sql, params);
+    return result.rows;
 }
 
-async function run(sql) {
-    if (!db) {
-        throw new Error("Database is not initialized. Call database.init() first.");
-    }
-
-    db.run(sql);
-    saveDatabase();
-    return true;
+async function run(sql, params = []) {
+    const result = await getPool().query(sql, params);
+    return result.rows;
 }
 
-module.exports = { init, query, run };
+async function close() {
+    if (pool) {
+        await pool.end();
+        pool = null;
+        initPromise = null;
+    }
+}
+
+module.exports = {
+    init,
+    query,
+    run,
+    close,
+    getPool
+};
