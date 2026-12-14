@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { io } from "socket.io-client";
 import type { Socket } from "socket.io-client";
 import {
-  Search, Plus, MessageCircle, Users, Settings, UserRound,
+  Search, Plus, MessageCircle, Users, Settings, UserRound, PhoneOff,
   Send, Paperclip, MoreHorizontal, Phone, Video,
   CheckCheck, ArrowLeft, LogOut, Mail, LockKeyhole,
   ArrowRight, X, LoaderCircle, RefreshCw
@@ -22,6 +22,7 @@ type User = {
 
 type Chat = {
   id: number;
+  other_user_id?: number;
   first_name?: string;
   last_name?: string;
   username?: string;
@@ -47,6 +48,16 @@ type Message = {
   read?: number;
   type?: "text" | "image" | "video";
   media?: Media | null;
+};
+
+type CallState = {
+  callId: string;
+  chatId: number;
+  peerUserId: number;
+  peerName: string;
+  video: boolean;
+  direction: "incoming" | "outgoing";
+  status: "incoming" | "calling" | "connecting" | "active";
 };
 
 async function request<T>(
@@ -172,11 +183,23 @@ export default function App() {
   const [notice, setNotice] = useState("");
 
   const [chats, setChats] = useState<Chat[]>([]);
+  const chatsRef = useRef<Chat[]>([]);
   const [activeChat, setActiveChat] = useState<number | null>(null);
   const [messages, setMessages] = useState<Record<number, Message[]>>({});
   const [message, setMessage] = useState("");
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [callState, setCallState] = useState<CallState | null>(null);
+
+  const callRef = useRef<CallState | null>(null);
+  const peerRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
 
   const [tab, setTab] = useState("chats");
   const [search, setSearch] = useState("");
@@ -186,8 +209,317 @@ export default function App() {
 
   const socketRef = useRef<Socket | null>(null);
 
+  useEffect(() => {
+    chatsRef.current = chats;
+  }, [chats]);
+
   const selected = chats.find(chat => chat.id === activeChat);
   const currentMessages = activeChat ? messages[activeChat] || [] : [];
+
+  function updateCall(next: CallState | null) {
+    callRef.current = next;
+    setCallState(next);
+  }
+
+  function cleanupCall(notifyPeer = false) {
+    const current = callRef.current;
+
+    if (notifyPeer && current) {
+      socketRef.current?.emit("call:end", {
+        chatId: current.chatId,
+        targetUserId: current.peerUserId,
+        callId: current.callId
+      });
+    }
+
+    peerRef.current?.close();
+    peerRef.current = null;
+
+    localStreamRef.current?.getTracks().forEach(track => track.stop());
+    localStreamRef.current = null;
+
+    remoteStreamRef.current = null;
+    pendingIceRef.current = [];
+
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = null;
+    }
+
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = null;
+    }
+
+    updateCall(null);
+  }
+
+  function endCall() {
+    cleanupCall(true);
+  }
+
+  function rejectIncomingCall() {
+    const current = callRef.current;
+    if (!current) return;
+
+    socketRef.current?.emit("call:reject", {
+      chatId: current.chatId,
+      targetUserId: current.peerUserId,
+      callId: current.callId
+    });
+
+    cleanupCall(false);
+  }
+
+  function createPeerConnection(call: CallState) {
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" }
+      ]
+    });
+
+    localStreamRef.current?.getTracks().forEach(track => {
+      pc.addTrack(track, localStreamRef.current!);
+    });
+
+    pc.ontrack = event => {
+      remoteStreamRef.current =
+        event.streams[0] || new MediaStream([event.track]);
+
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = remoteStreamRef.current;
+      }
+
+      const current = callRef.current;
+
+      if (current && current.callId === call.callId) {
+        updateCall({ ...current, status: "active" });
+      }
+    };
+
+    pc.onicecandidate = event => {
+      if (!event.candidate) return;
+
+      socketRef.current?.emit("call:signal", {
+        chatId: call.chatId,
+        targetUserId: call.peerUserId,
+        callId: call.callId,
+        kind: "ice",
+        data: event.candidate.toJSON()
+      });
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") {
+        setError("Не удалось установить соединение. Возможно, нужна поддержка TURN.");
+        cleanupCall(true);
+      }
+    };
+
+    peerRef.current = pc;
+    return pc;
+  }
+
+  async function startCall(video: boolean) {
+    if (!selected || !activeChat || !selected.other_user_id) {
+      setError("Не удалось определить собеседника.");
+      return;
+    }
+
+    if (!socketRef.current?.connected) {
+      setError("Нет соединения с сервером.");
+      return;
+    }
+
+    if (callRef.current) {
+      setError("Сначала завершите текущий звонок.");
+      return;
+    }
+
+    const call: CallState = {
+      callId: crypto.randomUUID(),
+      chatId: activeChat,
+      peerUserId: Number(selected.other_user_id),
+      peerName: chatName(selected),
+      video,
+      direction: "outgoing",
+      status: "calling"
+    };
+
+    updateCall(call);
+
+    socketRef.current.emit("call:invite", {
+      chatId: call.chatId,
+      targetUserId: call.peerUserId,
+      callId: call.callId,
+      video
+    });
+  }
+
+  async function acceptIncomingCall() {
+    const call = callRef.current;
+
+    if (!call || call.direction !== "incoming") return;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: call.video
+      });
+
+      if (callRef.current?.callId !== call.callId) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      localStreamRef.current = stream;
+      createPeerConnection(call);
+
+      updateCall({
+        ...call,
+        status: "connecting"
+      });
+
+      socketRef.current?.emit("call:accept", {
+        chatId: call.chatId,
+        targetUserId: call.peerUserId,
+        callId: call.callId
+      });
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось получить доступ к микрофону или камере."
+      );
+
+      rejectIncomingCall();
+    }
+  }
+
+  async function beginCallerOffer(callId: string) {
+    const call = callRef.current;
+
+    if (!call || call.callId !== callId) return;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: call.video
+      });
+
+      if (callRef.current?.callId !== callId) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      localStreamRef.current = stream;
+
+      const pc = createPeerConnection(call);
+      const offer = await pc.createOffer();
+
+      await pc.setLocalDescription(offer);
+
+      socketRef.current?.emit("call:signal", {
+        chatId: call.chatId,
+        targetUserId: call.peerUserId,
+        callId: call.callId,
+        kind: "offer",
+        data: pc.localDescription
+      });
+
+      updateCall({
+        ...call,
+        status: "connecting"
+      });
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось начать звонок."
+      );
+
+      cleanupCall(true);
+    }
+  }
+
+  async function handleCallSignal(payload: {
+    callId: string;
+    kind: "offer" | "answer" | "ice";
+    data: RTCSessionDescriptionInit | RTCIceCandidateInit;
+  }) {
+    const call = callRef.current;
+    const pc = peerRef.current;
+
+    if (!call || !pc || call.callId !== payload.callId) return;
+
+    try {
+      if (payload.kind === "ice") {
+        const candidate = payload.data as RTCIceCandidateInit;
+
+        if (pc.remoteDescription) {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } else {
+          pendingIceRef.current.push(candidate);
+        }
+
+        return;
+      }
+
+      const description =
+        payload.data as RTCSessionDescriptionInit;
+
+      await pc.setRemoteDescription(
+        new RTCSessionDescription(description)
+      );
+
+      for (const candidate of pendingIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      }
+
+      pendingIceRef.current = [];
+
+      if (payload.kind === "offer") {
+        const answer = await pc.createAnswer();
+
+        await pc.setLocalDescription(answer);
+
+        socketRef.current?.emit("call:signal", {
+          chatId: call.chatId,
+          targetUserId: call.peerUserId,
+          callId: call.callId,
+          kind: "answer",
+          data: pc.localDescription
+        });
+
+        updateCall({
+          ...call,
+          status: "connecting"
+        });
+      } else {
+        updateCall({
+          ...call,
+          status: "active"
+        });
+      }
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Ошибка соединения WebRTC."
+      );
+
+      cleanupCall(true);
+    }
+  }
 
   function saveSession(newToken: string, newUser: User) {
     localStorage.setItem("revox_token", newToken);
@@ -197,6 +529,7 @@ export default function App() {
   }
 
   function logout() {
+    cleanupCall(false);
     socketRef.current?.disconnect();
     socketRef.current = null;
     localStorage.removeItem("revox_token");
@@ -361,6 +694,64 @@ export default function App() {
       console.error("RevOx socket:", err.message);
     });
 
+    socket.on("call:incoming", (payload: {
+      chatId: number;
+      callId: string;
+      fromUserId: number;
+      video: boolean;
+    }) => {
+      if (callRef.current) {
+        socket.emit("call:reject", {
+          chatId: payload.chatId,
+          targetUserId: payload.fromUserId,
+          callId: payload.callId
+        });
+        return;
+      }
+
+      const chat = chatsRef.current.find(item => item.id === payload.chatId);
+
+      updateCall({
+        callId: payload.callId,
+        chatId: payload.chatId,
+        peerUserId: payload.fromUserId,
+        peerName: chat ? chatName(chat) : "Собеседник",
+        video: payload.video,
+        direction: "incoming",
+        status: "incoming"
+      });
+    });
+
+    socket.on("call:accepted", (payload: { callId: string }) => {
+      void beginCallerOffer(payload.callId);
+    });
+
+    socket.on("call:signal", (payload: {
+      callId: string;
+      kind: "offer" | "answer" | "ice";
+      data: RTCSessionDescriptionInit | RTCIceCandidateInit;
+    }) => {
+      void handleCallSignal(payload);
+    });
+
+    socket.on("call:rejected", (payload: { callId: string }) => {
+      if (callRef.current?.callId !== payload.callId) return;
+
+      cleanupCall(false);
+      setNotice("Собеседник отклонил вызов.");
+    });
+
+    socket.on("call:ended", (payload: { callId: string }) => {
+      if (callRef.current?.callId !== payload.callId) return;
+
+      cleanupCall(false);
+      setNotice("Звонок завершён.");
+    });
+
+    socket.on("call:error", (payload: { message?: string }) => {
+      setError(payload.message || "Ошибка вызова.");
+    });
+
     socket.on("new_message", (incoming: Message) => {
       const chatId = Number(incoming.chat_id);
       if (!chatId) return;
@@ -396,6 +787,21 @@ export default function App() {
       socketRef.current = null;
     };
   }, [token]);
+
+  // Подключаем локальный и удалённый видеопотоки к элементам интерфейса.
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+
+    if (remoteVideoRef.current && remoteStreamRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current;
+    }
+
+    if (remoteAudioRef.current && remoteStreamRef.current) {
+      remoteAudioRef.current.srcObject = remoteStreamRef.current;
+    }
+  }, [callState]);
 
   // Входим в комнату выбранного чата и загружаем его историю.
   useEffect(() => {
@@ -878,8 +1284,20 @@ export default function App() {
                 <span>Личный чат</span>
               </div>
               <div className="header-actions">
-                <button className="icon-button" title="Позвонить"><Phone size={19} /></button>
-                <button className="icon-button" title="Видеозвонок"><Video size={20} /></button>
+                <button
+                  className="icon-button"
+                  title="Аудиозвонок"
+                  onClick={() => startCall(false)}
+                >
+                  <Phone size={19} />
+                </button>
+                <button
+                  className="icon-button"
+                  title="Видеозвонок"
+                  onClick={() => startCall(true)}
+                >
+                  <Video size={20} />
+                </button>
                 <button className="icon-button" title="Дополнительно"><MoreHorizontal size={21} /></button>
               </div>
             </header>
@@ -956,6 +1374,142 @@ export default function App() {
           </div>
         )}
       </section>
+
+      {callState && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(0,0,0,0.82)",
+            display: "grid",
+            placeItems: "center",
+            padding: 18
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 430,
+              background: "#171717",
+              color: "#fff",
+              border: "1px solid #343434",
+              borderRadius: 20,
+              padding: 20,
+              textAlign: "center"
+            }}
+          >
+            <h2 style={{ marginTop: 0 }}>
+              {callState.video ? "Видеозвонок" : "Аудиозвонок"}
+            </h2>
+
+            <p style={{ color: "#bbb" }}>
+              {callState.peerName}
+            </p>
+
+            <p>
+              {callState.status === "incoming"
+                ? "Входящий вызов"
+                : callState.status === "calling"
+                  ? "Вызов собеседника..."
+                  : callState.status === "connecting"
+                    ? "Подключение..."
+                    : "Соединение установлено"}
+            </p>
+
+            {callState.status !== "incoming" && (
+              <>
+                <audio
+                  ref={remoteAudioRef}
+                  autoPlay
+                  style={{ display: "none" }}
+                />
+
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  style={{
+                    width: "100%",
+                    maxHeight: 300,
+                    background: "#000",
+                    borderRadius: 12,
+                    display: callState.video ? "block" : "none"
+                  }}
+                />
+
+                {callState.video && (
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    style={{
+                      width: 110,
+                      maxHeight: 150,
+                      objectFit: "cover",
+                      borderRadius: 10,
+                      marginTop: 10
+                    }}
+                  />
+                )}
+              </>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                gap: 12,
+                marginTop: 20
+              }}
+            >
+              {callState.status === "incoming" ? (
+                <>
+                  <button
+                    onClick={() => void acceptIncomingCall()}
+                    style={{
+                      background: "#16834a",
+                      color: "#fff",
+                      border: 0,
+                      borderRadius: 12,
+                      padding: "13px 20px"
+                    }}
+                  >
+                    Принять
+                  </button>
+
+                  <button
+                    onClick={rejectIncomingCall}
+                    style={{
+                      background: "#b83232",
+                      color: "#fff",
+                      border: 0,
+                      borderRadius: 12,
+                      padding: "13px 20px"
+                    }}
+                  >
+                    Отклонить
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={endCall}
+                  style={{
+                    background: "#c62828",
+                    color: "#fff",
+                    border: 0,
+                    borderRadius: 12,
+                    padding: "13px 24px"
+                  }}
+                >
+                  <PhoneOff size={17} /> Завершить звонок
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="toast-error">

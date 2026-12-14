@@ -15,8 +15,37 @@ function validChatId(value) {
         : null;
 }
 
+function validCallId(value) {
+    return typeof value === "string" &&
+        value.length >= 8 &&
+        value.length <= 100
+        ? value
+        : null;
+}
+
 function chatRoom(chatId) {
     return "chat_" + chatId;
+}
+
+function userRoom(userId) {
+    return "user_" + userId;
+}
+
+async function areChatMembers(chatId, firstUser, secondUser) {
+    if (!chatId || !firstUser || !secondUser ||
+        firstUser === secondUser) {
+        return false;
+    }
+
+    const rows = await database.query(
+        `SELECT user_id
+         FROM chat_members
+         WHERE chat_id = $1
+           AND user_id IN ($2, $3)`,
+        [chatId, firstUser, secondUser]
+    );
+
+    return rows.length === 2;
 }
 
 function initSocket(server) {
@@ -29,7 +58,6 @@ function initSocket(server) {
         pingTimeout: 20000
     });
 
-    // Авторизация до установления соединения.
     io.use(async (socket, next) => {
         try {
             const authToken = socket.handshake.auth?.token;
@@ -103,7 +131,10 @@ function initSocket(server) {
     io.on("connection", socket => {
         console.log("Authenticated socket:", socket.id);
 
-        // Присоединение к чату.
+        // Персональная комната пользователя.
+        socket.join(userRoom(socket.user.id));
+
+        // Присоединение к комнате чата.
         socket.on("joinChat", async value => {
             try {
                 const chatId = validChatId(
@@ -121,13 +152,11 @@ function initSocket(server) {
 
                 const room = chatRoom(chatId);
 
-                // Повторное присоединение не требуется.
                 if (socket.rooms.has(room)) {
                     socket.emit("chatJoined", { chatId });
                     return;
                 }
 
-                // Ограничиваем число комнат на соединение.
                 const joinedChats = [...socket.rooms]
                     .filter(name => name.startsWith("chat_"));
 
@@ -138,7 +167,6 @@ function initSocket(server) {
                     return;
                 }
 
-                // Проверяем членство пользователя.
                 const memberships = await database.query(
                     `SELECT id
                      FROM chat_members
@@ -157,15 +185,10 @@ function initSocket(server) {
 
                 await socket.join(room);
 
-                socket.emit("chatJoined", {
-                    chatId
-                });
+                socket.emit("chatJoined", { chatId });
 
             } catch (error) {
-                console.error(
-                    "Socket joinChat failed:",
-                    error.message
-                );
+                console.error("Socket joinChat failed:", error.message);
 
                 socket.emit("chatError", {
                     message: "Could not join chat"
@@ -173,7 +196,7 @@ function initSocket(server) {
             }
         });
 
-        // Выход из комнаты чата.
+        // Выход из комнаты.
         socket.on("leaveChat", async value => {
             const chatId = validChatId(
                 typeof value === "object" && value !== null
@@ -181,18 +204,175 @@ function initSocket(server) {
                     : value
             );
 
-            if (!chatId) {
-                socket.emit("chatError", {
-                    message: "Invalid chat ID"
-                });
-                return;
-            }
+            if (!chatId) return;
 
             await socket.leave(chatRoom(chatId));
 
-            socket.emit("chatLeft", {
-                chatId
-            });
+            socket.emit("chatLeft", { chatId });
+        });
+
+        // Начало звонка.
+        socket.on("call:invite", async data => {
+            try {
+                const chatId = validChatId(data?.chatId);
+                const targetUserId = validChatId(data?.targetUserId);
+                const callId = validCallId(data?.callId);
+
+                if (!chatId || !targetUserId || !callId) {
+                    return socket.emit("call:error", {
+                        message: "Invalid call data"
+                    });
+                }
+
+                const allowed = await areChatMembers(
+                    chatId,
+                    socket.user.id,
+                    targetUserId
+                );
+
+                if (!allowed) {
+                    return socket.emit("call:error", {
+                        message: "Call is not allowed"
+                    });
+                }
+
+                io.to(userRoom(targetUserId)).emit("call:incoming", {
+                    chatId,
+                    callId,
+                    fromUserId: socket.user.id,
+                    video: data.video === true
+                });
+
+            } catch (error) {
+                console.error("Call invite failed:", error.message);
+            }
+        });
+
+        // Принятие вызова.
+        socket.on("call:accept", async data => {
+            try {
+                const chatId = validChatId(data?.chatId);
+                const targetUserId = validChatId(data?.targetUserId);
+                const callId = validCallId(data?.callId);
+
+                if (!chatId || !targetUserId || !callId) return;
+
+                if (!await areChatMembers(
+                    chatId,
+                    socket.user.id,
+                    targetUserId
+                )) return;
+
+                io.to(userRoom(targetUserId)).emit("call:accepted", {
+                    chatId,
+                    callId,
+                    fromUserId: socket.user.id
+                });
+
+            } catch (error) {
+                console.error("Call accept failed:", error.message);
+            }
+        });
+
+        // Передача WebRTC offer, answer и ICE.
+        socket.on("call:signal", async data => {
+            try {
+                const chatId = validChatId(data?.chatId);
+                const targetUserId = validChatId(data?.targetUserId);
+                const callId = validCallId(data?.callId);
+                const kind = data?.kind;
+                const signal = data?.data;
+
+                if (
+                    !chatId ||
+                    !targetUserId ||
+                    !callId ||
+                    !["offer", "answer", "ice"].includes(kind) ||
+                    !signal ||
+                    typeof signal !== "object"
+                ) return;
+
+                if (!await areChatMembers(
+                    chatId,
+                    socket.user.id,
+                    targetUserId
+                )) return;
+
+                if (kind === "ice") {
+                    if (
+                        typeof signal.candidate !== "string" ||
+                        signal.candidate.length > 8192
+                    ) return;
+                } else {
+                    if (
+                        typeof signal.sdp !== "string" ||
+                        signal.sdp.length > 200000
+                    ) return;
+                }
+
+                io.to(userRoom(targetUserId)).emit("call:signal", {
+                    chatId,
+                    callId,
+                    fromUserId: socket.user.id,
+                    kind,
+                    data: signal
+                });
+
+            } catch (error) {
+                console.error("Call signal failed:", error.message);
+            }
+        });
+
+        // Отклонение вызова.
+        socket.on("call:reject", async data => {
+            try {
+                const chatId = validChatId(data?.chatId);
+                const targetUserId = validChatId(data?.targetUserId);
+                const callId = validCallId(data?.callId);
+
+                if (!chatId || !targetUserId || !callId) return;
+
+                if (!await areChatMembers(
+                    chatId,
+                    socket.user.id,
+                    targetUserId
+                )) return;
+
+                io.to(userRoom(targetUserId)).emit("call:rejected", {
+                    chatId,
+                    callId,
+                    fromUserId: socket.user.id
+                });
+
+            } catch (error) {
+                console.error("Call reject failed:", error.message);
+            }
+        });
+
+        // Завершение вызова.
+        socket.on("call:end", async data => {
+            try {
+                const chatId = validChatId(data?.chatId);
+                const targetUserId = validChatId(data?.targetUserId);
+                const callId = validCallId(data?.callId);
+
+                if (!chatId || !targetUserId || !callId) return;
+
+                if (!await areChatMembers(
+                    chatId,
+                    socket.user.id,
+                    targetUserId
+                )) return;
+
+                io.to(userRoom(targetUserId)).emit("call:ended", {
+                    chatId,
+                    callId,
+                    fromUserId: socket.user.id
+                });
+
+            } catch (error) {
+                console.error("Call end failed:", error.message);
+            }
         });
 
         socket.on("disconnect", reason => {
@@ -207,7 +387,6 @@ function initSocket(server) {
     return io;
 }
 
-// Отправка события в комнату чата.
 function sendMessage(chatId, message) {
     const id = validChatId(chatId);
 

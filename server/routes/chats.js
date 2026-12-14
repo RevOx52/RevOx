@@ -10,6 +10,7 @@ router.get("/", auth, async (req, res) => {
         const chats = await database.query(
             `SELECT
                 c.id,
+                u.id AS other_user_id,
                 u.first_name,
                 u.last_name,
                 u.username,
