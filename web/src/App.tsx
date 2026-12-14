@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, PointerEvent } from "react";
 import { io } from "socket.io-client";
 import type { Socket } from "socket.io-client";
 import {
   Search, Plus, MessageCircle, Users, Settings, UserRound, PhoneOff,
   Send, Paperclip, MoreHorizontal, Phone, Video,
   CheckCheck, ArrowLeft, LogOut, Mail, LockKeyhole,
-  ArrowRight, X, LoaderCircle, RefreshCw
+  ArrowRight, X, LoaderCircle, RefreshCw, Mic, MicOff, VideoOff
 } from "lucide-react";
 
 const API = "https://revox-yuyn.onrender.com";
@@ -46,7 +46,7 @@ type Message = {
   text: string;
   created_at: string;
   read?: number;
-  type?: "text" | "image" | "video";
+  type?: "text" | "image" | "video" | "audio";
   media?: Media | null;
 };
 
@@ -143,6 +143,17 @@ function MediaPreview({ media, token }: { media: Media; token: string }) {
   if (failed) return <div>Не удалось загрузить файл</div>;
   if (!src) return <div>Загрузка файла...</div>;
 
+  if (media.mime_type.startsWith("audio/")) {
+    return (
+      <audio
+        src={src}
+        controls
+        preload="metadata"
+        style={{ display: "block", width: "min(280px, 100%)", marginBottom: 8 }}
+      />
+    );
+  }
+
   if (media.mime_type.startsWith("video/")) {
     return (
       <video
@@ -190,7 +201,23 @@ export default function App() {
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [recording, setRecording] = useState(false);
+  const [recordingLocked, setRecordingLocked] = useState(false);
+  const [recordedAudio, setRecordedAudio] = useState<File | null>(null);
+  const [audioPreviewUrl, setAudioPreviewUrl] = useState("");
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const pointerStartYRef = useRef(0);
+  const recordingLockedRef = useRef(false);
+  const sendAfterRecordingRef = useRef(false);
+
   const [callState, setCallState] = useState<CallState | null>(null);
+  const [callDuration, setCallDuration] = useState(0);
+  const [micMuted, setMicMuted] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(true);
+  const [cameraFacing, setCameraFacing] = useState<"user" | "environment">("user");
+  const callStartedAtRef = useRef<number | null>(null);
 
   const callRef = useRef<CallState | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
@@ -258,6 +285,74 @@ export default function App() {
 
   function endCall() {
     cleanupCall(true);
+    setMicMuted(false);
+    setCameraEnabled(true);
+    setCallDuration(0);
+    callStartedAtRef.current = null;
+  }
+
+  function toggleMicrophone() {
+    const next = !micMuted;
+    localStreamRef.current?.getAudioTracks().forEach(track => {
+      track.enabled = !next;
+    });
+    setMicMuted(next);
+  }
+
+  function toggleCamera() {
+    const next = !cameraEnabled;
+    localStreamRef.current?.getVideoTracks().forEach(track => {
+      track.enabled = next;
+    });
+    setCameraEnabled(next);
+  }
+
+  async function switchCamera() {
+    const call = callRef.current;
+    if (!call?.video || !localStreamRef.current || !peerRef.current) return;
+
+    try {
+      const nextFacing = cameraFacing === "user" ? "environment" : "user";
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { exact: nextFacing } }
+      });
+
+      const newTrack = newStream.getVideoTracks()[0];
+      if (!newTrack) throw new Error("Камера не найдена.");
+
+      const sender = peerRef.current.getSenders().find(
+        item => item.track?.kind === "video"
+      );
+
+      if (!sender) {
+        newTrack.stop();
+        throw new Error("Видеоканал ещё не готов.");
+      }
+
+      await sender.replaceTrack(newTrack);
+
+      const oldTracks = localStreamRef.current.getVideoTracks();
+      oldTracks.forEach(track => {
+        localStreamRef.current?.removeTrack(track);
+        track.stop();
+      });
+
+      localStreamRef.current.addTrack(newTrack);
+      newTrack.enabled = cameraEnabled;
+
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+      }
+
+      setCameraFacing(nextFacing);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось переключить камеру."
+      );
+    }
   }
 
   function rejectIncomingCall() {
@@ -543,6 +638,35 @@ export default function App() {
 
       cleanupCall(true);
     }
+  }
+
+  useEffect(() => {
+    if (callState?.status !== "active") {
+      callStartedAtRef.current = null;
+      setCallDuration(0);
+      return;
+    }
+
+    if (callStartedAtRef.current === null) {
+      callStartedAtRef.current = Date.now();
+    }
+
+    const updateDuration = () => {
+      const started = callStartedAtRef.current;
+      if (started !== null) {
+        setCallDuration(Math.floor((Date.now() - started) / 1000));
+      }
+    };
+
+    updateDuration();
+    const timer = window.setInterval(updateDuration, 1000);
+    return () => window.clearInterval(timer);
+  }, [callState?.status, callState?.callId]);
+
+  function formatCallDuration(total: number) {
+    const minutes = Math.floor(total / 60).toString().padStart(2, "0");
+    const seconds = (total % 60).toString().padStart(2, "0");
+    return minutes + ":" + seconds;
   }
 
   function saveSession(newToken: string, newUser: User) {
@@ -940,7 +1064,13 @@ export default function App() {
       "image/png",
       "image/webp",
       "video/mp4",
-      "video/webm"
+      "video/webm",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/mpeg",
+      "audio/wav",
+      "audio/x-wav"
     ];
 
     if (!allowed.includes(file.type)) {
@@ -982,7 +1112,9 @@ export default function App() {
         chat.id === chatId
           ? {
               ...chat,
-              last_message: file.type.startsWith("video/") ? "Видео" : "Фото"
+              last_message: file.type.startsWith("audio/")
+                ? "Голосовое сообщение"
+                : file.type.startsWith("video/") ? "Видео" : "Фото"
             }
           : chat
       ));
@@ -990,6 +1122,111 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Ошибка отправки файла.");
     } finally {
       setUploading(false);
+    }
+  }
+
+  function clearRecordedAudio() {
+    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+    setAudioPreviewUrl("");
+    setRecordedAudio(null);
+  }
+
+  function finishVoiceRecording(send: boolean) {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === "inactive") return;
+
+    sendAfterRecordingRef.current = send;
+    setRecording(false);
+    setRecordingLocked(false);
+    recordingLockedRef.current = false;
+
+    recordingStreamRef.current?.getTracks().forEach(track => track.stop());
+    recordingStreamRef.current = null;
+
+    recorder.stop();
+  }
+
+  async function startVoiceRecording(event: PointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    if (recording || uploading || recordedAudio) return;
+
+    pointerStartYRef.current = event.clientY;
+    recordingLockedRef.current = false;
+    sendAfterRecordingRef.current = false;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingStreamRef.current = stream;
+
+      const supportedTypes = ["audio/webm", "audio/mp4", "audio/ogg"];
+      const mimeType = supportedTypes.find(type =>
+        MediaRecorder.isTypeSupported(type)
+      );
+
+      const recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined
+      );
+
+      audioChunksRef.current = [];
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = event => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm"
+        });
+        const mime = blob.type.split(";")[0] || "audio/webm";
+        const extension = mime === "audio/mp4" ? "m4a"
+          : mime === "audio/ogg" ? "ogg" : "webm";
+
+        const file = new File(
+          [blob],
+          "revox-voice-" + Date.now() + "." + extension,
+          { type: mime }
+        );
+
+        audioChunksRef.current = [];
+        mediaRecorderRef.current = null;
+
+        if (sendAfterRecordingRef.current) {
+          sendAfterRecordingRef.current = false;
+          void sendMedia(file);
+        } else if (file.size > 0) {
+          setRecordedAudio(file);
+          setAudioPreviewUrl(URL.createObjectURL(file));
+        }
+      };
+
+      recorder.start();
+      setRecording(true);
+      setRecordingLocked(false);
+    } catch (err) {
+      recordingStreamRef.current?.getTracks().forEach(track => track.stop());
+      recordingStreamRef.current = null;
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось получить доступ к микрофону."
+      );
+    }
+  }
+
+  function moveVoiceRecording(event: PointerEvent<HTMLButtonElement>) {
+    if (!recording || recordingLockedRef.current) return;
+
+    if (event.clientY < pointerStartYRef.current - 75) {
+      recordingLockedRef.current = true;
+      setRecordingLocked(true);
+    }
+  }
+
+  function releaseVoiceRecording() {
+    if (recording && !recordingLockedRef.current) {
+      finishVoiceRecording(false);
     }
   }
 
@@ -1356,7 +1593,7 @@ export default function App() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,audio/*"
                 hidden
                 onChange={e => {
                   const file = e.target.files?.[0];
@@ -1373,15 +1610,80 @@ export default function App() {
               >
                 {uploading ? <LoaderCircle className="spin" size={20} /> : <Paperclip size={20} />}
               </button>
-              <input
-                value={message}
-                onChange={e => setMessage(e.target.value)}
-                placeholder="Написать сообщение..."
-              />
-              <button type="submit" className="send-button"
-                disabled={!message.trim()} title="Отправить">
-                <Send size={18} />
-              </button>
+              {recordedAudio ? (
+                <div className="voice-preview">
+                  <audio src={audioPreviewUrl} controls />
+                  <button
+                    type="button"
+                    className="icon-button"
+                    title="Удалить голосовое"
+                    onClick={clearRecordedAudio}
+                  >
+                    <X size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className="send-button"
+                    title="Отправить голосовое"
+                    disabled={uploading}
+                    onClick={() => void sendMedia(recordedAudio)}
+                  >
+                    {uploading ? <LoaderCircle className="spin" size={18} /> : <Send size={18} />}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <input
+                    value={message}
+                    onChange={e => setMessage(e.target.value)}
+                    placeholder={
+                      recording
+                        ? recordingLocked
+                          ? "Запись закреплена — нажмите отправить"
+                          : "Отпустите, чтобы завершить запись"
+                        : "Написать сообщение..."
+                    }
+                    disabled={recording}
+                  />
+
+                  {recording && recordingLocked ? (
+                    <button
+                      type="button"
+                      className="send-button"
+                      title="Завершить и отправить голосовое"
+                      onClick={() => finishVoiceRecording(true)}
+                    >
+                      <Send size={18} />
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={recording ? "voice-record-button recording" : "voice-record-button"}
+                        title="Удерживайте для записи, проведите вверх для блокировки"
+                        disabled={uploading}
+                        onPointerDown={startVoiceRecording}
+                        onPointerMove={moveVoiceRecording}
+                        onPointerUp={releaseVoiceRecording}
+                        onPointerCancel={releaseVoiceRecording}
+                      >
+                        <Mic size={19} />
+                      </button>
+
+                      {!recording && (
+                        <button
+                          type="submit"
+                          className="send-button"
+                          disabled={!message.trim()}
+                          title="Отправить"
+                        >
+                          <Send size={18} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
             </form>
           </>
         ) : (
@@ -1400,137 +1702,101 @@ export default function App() {
       </section>
 
       {callState && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 1000,
-            background: "rgba(0,0,0,0.82)",
-            display: "grid",
-            placeItems: "center",
-            padding: 18
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 430,
-              background: "#171717",
-              color: "#fff",
-              border: "1px solid #343434",
-              borderRadius: 20,
-              padding: 20,
-              textAlign: "center"
-            }}
-          >
-            <h2 style={{ marginTop: 0 }}>
-              {callState.video ? "Видеозвонок" : "Аудиозвонок"}
-            </h2>
+        <div className="call-overlay">
+          <div className="call-screen">
+            <div className="call-topline">
+              <span>RevOx • {callState.video ? "Видеозвонок" : "Аудиозвонок"}</span>
+              <button className="call-close" onClick={endCall} title="Закрыть">
+                <X size={20} />
+              </button>
+            </div>
 
-            <p style={{ color: "#bbb" }}>
-              {callState.peerName}
-            </p>
-
-            <p>
-              {callState.status === "incoming"
-                ? "Входящий вызов"
-                : callState.status === "calling"
-                  ? "Вызов собеседника..."
-                  : callState.status === "connecting"
-                    ? "Подключение..."
-                    : "Соединение установлено"}
-            </p>
+            <div className="call-person">
+              <div className="call-avatar">
+                {callState.peerName.slice(0, 1).toUpperCase()}
+              </div>
+              <h2>{callState.peerName}</h2>
+              <p>
+                {callState.status === "incoming"
+                  ? "Входящий вызов"
+                  : callState.status === "calling"
+                    ? "Вызов собеседника..."
+                    : callState.status === "connecting"
+                      ? "Подключение..."
+                      : formatCallDuration(callDuration)}
+              </p>
+            </div>
 
             {callState.status !== "incoming" && (
               <>
-                <audio
-                  ref={remoteAudioRef}
-                  autoPlay
-                  style={{ display: "none" }}
-                />
-
-                <video
-                  ref={remoteVideoRef}
-                  autoPlay
-                  playsInline
-                  style={{
-                    width: "100%",
-                    maxHeight: 300,
-                    background: "#000",
-                    borderRadius: 12,
-                    display: callState.video ? "block" : "none"
-                  }}
-                />
+                <audio ref={remoteAudioRef} autoPlay style={{ display: "none" }} />
 
                 {callState.video && (
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    style={{
-                      width: 110,
-                      maxHeight: 150,
-                      objectFit: "cover",
-                      borderRadius: 10,
-                      marginTop: 10
-                    }}
-                  />
+                  <div className="call-video-stage">
+                    <video
+                      ref={remoteVideoRef}
+                      autoPlay
+                      playsInline
+                      className="call-remote-video"
+                    />
+                    <video
+                      ref={localVideoRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="call-local-video"
+                    />
+                    {!cameraEnabled && (
+                      <div className="camera-disabled-label">Камера выключена</div>
+                    )}
+                  </div>
                 )}
               </>
             )}
 
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                gap: 12,
-                marginTop: 20
-              }}
-            >
-              {callState.status === "incoming" ? (
-                <>
-                  <button
-                    onClick={() => void acceptIncomingCall()}
-                    style={{
-                      background: "#16834a",
-                      color: "#fff",
-                      border: 0,
-                      borderRadius: 12,
-                      padding: "13px 20px"
-                    }}
-                  >
-                    Принять
-                  </button>
-
-                  <button
-                    onClick={rejectIncomingCall}
-                    style={{
-                      background: "#b83232",
-                      color: "#fff",
-                      border: 0,
-                      borderRadius: 12,
-                      padding: "13px 20px"
-                    }}
-                  >
-                    Отклонить
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={endCall}
-                  style={{
-                    background: "#c62828",
-                    color: "#fff",
-                    border: 0,
-                    borderRadius: 12,
-                    padding: "13px 24px"
-                  }}
-                >
-                  <PhoneOff size={17} /> Завершить звонок
+            {callState.status === "incoming" ? (
+              <div className="call-controls">
+                <button className="call-control reject" onClick={rejectIncomingCall}>
+                  <PhoneOff size={22} />
+                  <span>Отклонить</span>
                 </button>
-              )}
-            </div>
+                <button className="call-control accept" onClick={() => void acceptIncomingCall()}>
+                  <Phone size={22} />
+                  <span>Принять</span>
+                </button>
+              </div>
+            ) : (
+              <div className="call-controls">
+                <button
+                  className={micMuted ? "call-control active" : "call-control"}
+                  onClick={toggleMicrophone}
+                >
+                  {micMuted ? <MicOff size={22} /> : <Mic size={22} />}
+                  <span>{micMuted ? "Включить звук" : "Микрофон"}</span>
+                </button>
+
+                {callState.video && (
+                  <>
+                    <button
+                      className={!cameraEnabled ? "call-control active" : "call-control"}
+                      onClick={toggleCamera}
+                    >
+                      {cameraEnabled ? <Video size={22} /> : <VideoOff size={22} />}
+                      <span>{cameraEnabled ? "Камера" : "Включить"}</span>
+                    </button>
+                    <button className="call-control" onClick={() => void switchCamera()}>
+                      <RefreshCw size={22} />
+                      <span>Сменить</span>
+                    </button>
+                  </>
+                )}
+
+                <button className="call-control reject" onClick={endCall}>
+                  <PhoneOff size={22} />
+                  <span>Завершить</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

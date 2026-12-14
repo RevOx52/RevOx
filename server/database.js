@@ -90,6 +90,17 @@ async function init() {
                 ADD COLUMN IF NOT EXISTS media_id BIGINT
                 REFERENCES media_files(id) ON DELETE SET NULL;
 
+            CREATE TABLE IF NOT EXISTS turn_credentials (
+                id BIGSERIAL PRIMARY KEY,
+                api_key TEXT UNIQUE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                active_after TIMESTAMPTZ NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_turn_credentials_expiry
+                ON turn_credentials(expires_at);
+
             CREATE INDEX IF NOT EXISTS idx_chat_members_user
                 ON chat_members(user_id);
 

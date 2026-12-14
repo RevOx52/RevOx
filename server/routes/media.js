@@ -8,10 +8,23 @@ const auth = require("../middleware/auth");
 const database = require("../database");
 
 const router = express.Router();
-
 const uploadDir = path.join(__dirname, "../uploads");
 
 fs.mkdirSync(uploadDir, { recursive: true });
+
+const allowedMimeTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "video/mp4",
+    "video/webm",
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg",
+    "audio/mpeg",
+    "audio/wav",
+    "audio/x-wav"
+];
 
 const upload = multer({
     storage: multer.memoryStorage(),
@@ -20,15 +33,7 @@ const upload = multer({
         files: 1
     },
     fileFilter: (req, file, callback) => {
-        const allowed = [
-            "image/jpeg",
-            "image/png",
-            "image/webp",
-            "video/mp4",
-            "video/webm"
-        ];
-
-        callback(null, allowed.includes(file.mimetype));
+        callback(null, allowedMimeTypes.includes(file.mimetype));
     }
 });
 
@@ -37,7 +42,7 @@ function validId(value) {
     return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-function detectFile(buffer) {
+function detectFile(buffer, mimeType) {
     if (
         buffer.length >= 8 &&
         buffer.subarray(0, 8).equals(
@@ -61,14 +66,47 @@ function detectFile(buffer) {
     if (
         buffer.length >= 12 &&
         buffer.toString("ascii", 4, 8) === "ftyp"
-    ) return { type: "video", extension: "mp4", mime: "video/mp4" };
+    ) {
+        return mimeType === "audio/mp4"
+            ? { type: "audio", extension: "m4a", mime: "audio/mp4" }
+            : { type: "video", extension: "mp4", mime: "video/mp4" };
+    }
 
     if (
         buffer.length >= 4 &&
         buffer.subarray(0, 4).equals(
             Buffer.from([0x1A, 0x45, 0xDF, 0xA3])
         )
-    ) return { type: "video", extension: "webm", mime: "video/webm" };
+    ) {
+        return mimeType === "audio/webm"
+            ? { type: "audio", extension: "webm", mime: "audio/webm" }
+            : { type: "video", extension: "webm", mime: "video/webm" };
+    }
+
+    if (
+        buffer.length >= 4 &&
+        buffer.toString("ascii", 0, 4) === "OggS" &&
+        mimeType === "audio/ogg"
+    ) {
+        return { type: "audio", extension: "ogg", mime: "audio/ogg" };
+    }
+
+    if (
+        buffer.length >= 12 &&
+        buffer.toString("ascii", 0, 4) === "RIFF" &&
+        buffer.toString("ascii", 8, 12) === "WAVE" &&
+        ["audio/wav", "audio/x-wav"].includes(mimeType)
+    ) {
+        return { type: "audio", extension: "wav", mime: mimeType };
+    }
+
+    if (
+        buffer.length >= 3 &&
+        buffer.toString("ascii", 0, 3) === "ID3" &&
+        mimeType === "audio/mpeg"
+    ) {
+        return { type: "audio", extension: "mp3", mime: "audio/mpeg" };
+    }
 
     return null;
 }
@@ -77,6 +115,7 @@ function parseUpload(req, res, next) {
     upload.single("file")(req, res, error => {
         if (error) {
             const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+
             return res.status(status).json({
                 success: false,
                 message: status === 413
@@ -84,11 +123,12 @@ function parseUpload(req, res, next) {
                     : "Could not process uploaded file"
             });
         }
+
         next();
     });
 }
 
-// Загрузка фото или видео в чат.
+// Загрузка фото, видео или голосового сообщения.
 router.post("/send", auth, parseUpload, async (req, res) => {
     const chatId = validId(req.body?.chatId);
     const file = req.file;
@@ -100,7 +140,7 @@ router.post("/send", auth, parseUpload, async (req, res) => {
         });
     }
 
-    const detected = detectFile(file.buffer);
+    const detected = detectFile(file.buffer, file.mimetype);
 
     if (!detected || detected.mime !== file.mimetype) {
         return res.status(400).json({
@@ -148,7 +188,6 @@ router.post("/send", auth, parseUpload, async (req, res) => {
         });
 
         client = await database.getPool().connect();
-
         await client.query("BEGIN");
 
         const mediaResult = await client.query(
