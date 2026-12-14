@@ -14,6 +14,7 @@ const messagesRoute = require("./routes/messages");
 const notificationsRoute = require("./routes/notifications");
 const uploadRoute = require("./routes/upload");
 const mediaRoute = require("./routes/media");
+const iceRoute = require("./routes/ice");
 
 
 const {
@@ -149,6 +150,7 @@ app.use(
 
 app.use("/api/upload", uploadRoute);
 app.use("/api/media", mediaRoute);
+app.use("/api/calls", iceRoute);
 
 // Ошибки
 

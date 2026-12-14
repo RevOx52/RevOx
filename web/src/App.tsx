@@ -273,11 +273,25 @@ export default function App() {
     cleanupCall(false);
   }
 
-  function createPeerConnection(call: CallState) {
+  async function createPeerConnection(call: CallState) {
+    const config = await request<{
+      success: boolean;
+      turnEnabled: boolean;
+      iceServers: RTCIceServer[];
+    }>("/api/calls/ice-servers", token);
+
+    if (!config.iceServers?.length) {
+      throw new Error("Сервер не вернул настройки ICE.");
+    }
+
+    console.info(
+      "RevOx ICE:",
+      config.turnEnabled ? "STUN + TURN" : "STUN only — TURN не настроен"
+    );
+
     const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" }
-      ]
+      iceServers: config.iceServers,
+      iceCandidatePoolSize: 4
     });
 
     localStreamRef.current?.getTracks().forEach(track => {
@@ -315,7 +329,17 @@ export default function App() {
       });
     };
 
+    pc.oniceconnectionstatechange = () => {
+      console.info("RevOx ICE state:", pc.iceConnectionState);
+    };
+
+    pc.onicegatheringstatechange = () => {
+      console.info("RevOx ICE gathering:", pc.iceGatheringState);
+    };
+
     pc.onconnectionstatechange = () => {
+      console.info("RevOx connection:", pc.connectionState);
+
       if (pc.connectionState === "failed") {
         setError("Не удалось установить соединение. Возможно, нужна поддержка TURN.");
         cleanupCall(true);
@@ -379,7 +403,7 @@ export default function App() {
       }
 
       localStreamRef.current = stream;
-      createPeerConnection(call);
+      await createPeerConnection(call);
 
       updateCall({
         ...call,
@@ -421,7 +445,7 @@ export default function App() {
 
       localStreamRef.current = stream;
 
-      const pc = createPeerConnection(call);
+      const pc = await createPeerConnection(call);
       const offer = await pc.createOffer();
 
       await pc.setLocalDescription(offer);
