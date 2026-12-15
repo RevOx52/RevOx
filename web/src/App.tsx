@@ -244,6 +244,16 @@ export default function App() {
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
 
   const [tab, setTab] = useState("chats");
+  // REV0X_UNIFIED_SETTINGS_V1
+  const [showLastMessage, setShowLastMessage] = useState(
+    () => localStorage.getItem("revox_show_last_message") !== "false"
+  );
+  const [compactChatList, setCompactChatList] = useState(
+    () => localStorage.getItem("revox_compact_chats") === "true"
+  );
+  const [confirmDeleteChat, setConfirmDeleteChat] = useState(
+    () => localStorage.getItem("revox_confirm_delete") !== "false"
+  );
   const [search, setSearch] = useState("");
   const [contactSearch, setContactSearch] = useState("");
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -258,6 +268,39 @@ export default function App() {
   const [chatSearchQuery, setChatSearchQuery] = useState("");
 
   const socketRef = useRef<Socket | null>(null);
+  const chatMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!chatMenuOpen) return;
+
+    function handleOutsideClick(event: globalThis.PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !chatMenuRef.current?.contains(event.target)
+      ) {
+        setChatMenuOpen(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setChatMenuOpen(false);
+    }
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [chatMenuOpen]);
+
+
+  useEffect(() => {
+    localStorage.setItem("revox_show_last_message", String(showLastMessage));
+    localStorage.setItem("revox_compact_chats", String(compactChatList));
+    localStorage.setItem("revox_confirm_delete", String(confirmDeleteChat));
+  }, [showLastMessage, compactChatList, confirmDeleteChat]);
 
   useEffect(() => {
     chatsRef.current = chats;
@@ -316,7 +359,7 @@ export default function App() {
   }
 
   async function deleteCurrentChat() {
-    if (!activeChat || !window.confirm("Удалить этот чат из вашего списка?")) return;
+    if (!activeChat || (confirmDeleteChat && !window.confirm("Удалить этот чат из вашего списка?"))) return;
     try {
       const response = await fetch(`${API}/api/chats/${activeChat}`, {
         method: "DELETE",
@@ -1614,7 +1657,7 @@ export default function App() {
               />
             </div>
 
-            <div className="chat-list">
+            <div className={`chat-list ${compactChatList ? "compact" : ""}`}>
               {filteredChats.map(chat => (
                 <button
                   className={`chat-item ${activeChat === chat.id ? "active" : ""}`}
@@ -1632,7 +1675,7 @@ export default function App() {
                       <strong>{chatName(chat)}</strong>
                     </div>
                     <div className="chat-bottom">
-                      <span>{chat.last_message || "Начните общение"}</span>
+                      {showLastMessage && <span>{chat.last_message || "Начните общение"}</span>}
                     </div>
                   </div>
                 </button>
@@ -1696,19 +1739,63 @@ export default function App() {
           </div>
         )}
 
-        {tab === "profile" && (
-          <div className="profile-panel">
-            <div className="profile-avatar">
-              {(user ? userName(user) : "R").slice(0, 1).toUpperCase()}
-            </div>
-            <h2>{user ? userName(user) : "Аккаунт"}</h2>
-            <p>{user?.email}</p>
-            {user?.username && <span>@{user.username}</span>}
-          </div>
-        )}
-
         {tab === "settings" && (
           <div className="settings-panel">
+            <div className="settings-profile-card">
+              <div className="profile-avatar">
+                {(user ? userName(user) : "R").slice(0, 1).toUpperCase()}
+              </div>
+              <div className="settings-profile-info">
+                <strong>{user ? userName(user) : "Аккаунт"}</strong>
+                <span>{user?.email}</span>
+                {user?.username && <span>@{user.username}</span>}
+              </div>
+              <UserRound size={20} />
+            </div>
+
+            <div className="settings-section-title">Внешний вид и чаты</div>
+            <div className="settings-item">
+              <div>
+                <strong>Последнее сообщение</strong>
+                <span>Показывать текст последнего сообщения в списке чатов</span>
+              </div>
+              <button
+                type="button"
+                className={`settings-toggle ${showLastMessage ? "on" : ""}`}
+                role="switch"
+                aria-checked={showLastMessage}
+                onClick={() => setShowLastMessage(value => !value)}
+              ><span /></button>
+            </div>
+
+            <div className="settings-item">
+              <div>
+                <strong>Компактный список чатов</strong>
+                <span>Уменьшить расстояние между диалогами</span>
+              </div>
+              <button
+                type="button"
+                className={`settings-toggle ${compactChatList ? "on" : ""}`}
+                role="switch"
+                aria-checked={compactChatList}
+                onClick={() => setCompactChatList(value => !value)}
+              ><span /></button>
+            </div>
+
+            <div className="settings-section-title">Безопасность</div>
+            <div className="settings-item">
+              <div>
+                <strong>Подтверждать удаление</strong>
+                <span>Спрашивать перед удалением чата</span>
+              </div>
+              <button
+                type="button"
+                className={`settings-toggle ${confirmDeleteChat ? "on" : ""}`}
+                role="switch"
+                aria-checked={confirmDeleteChat}
+                onClick={() => setConfirmDeleteChat(value => !value)}
+              ><span /></button>
+            </div>
             <div className="settings-item">
               <div><strong>Аккаунт</strong><span>{user?.email}</span></div>
               <UserRound size={19} />
@@ -1806,8 +1893,7 @@ export default function App() {
           {[
             { id: "chats", label: "Сообщения", icon: MessageCircle },
             { id: "contacts", label: "Контакты", icon: Users },
-            { id: "profile", label: "Профиль", icon: UserRound },
-            { id: "settings", label: "Настройки", icon: Settings }
+                        { id: "settings", label: "Настройки", icon: Settings }
           ].map(item => {
             const Icon = item.icon;
             return (
@@ -1886,7 +1972,7 @@ export default function App() {
                 >
                   <Video size={20} />
                 </button>
-                <div style={{ position: "relative" }}>
+                <div ref={chatMenuRef} style={{ position: "relative" }}>
                   <button
                     className="icon-button"
                     title="Дополнительно"

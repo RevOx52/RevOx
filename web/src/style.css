@@ -962,3 +962,105 @@ button { color: inherit; }
     margin: 0 10px max(12px, env(safe-area-inset-bottom));
   }
 }
+
+
+/* REV0X_UNIFIED_SETTINGS_STYLE_V1 */
+.settings-panel {
+  overflow-y: auto;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  padding: 18px 14px 28px;
+}
+
+.settings-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 17px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: linear-gradient(135deg, #20212b, #171820);
+}
+
+.settings-profile-card .profile-avatar {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 18px;
+}
+
+.settings-profile-info {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-profile-info strong {
+  font-size: 14px;
+}
+
+.settings-profile-info span {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.settings-section-title {
+  margin: 13px 2px 2px;
+  color: #aaa1bd;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+
+.settings-toggle {
+  width: 43px;
+  height: 25px;
+  flex-shrink: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 20px;
+  background: #454650;
+  cursor: pointer;
+  transition: background .2s ease;
+}
+
+.settings-toggle span {
+  display: block;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: white;
+  transition: transform .2s ease;
+}
+
+.settings-toggle.on {
+  background: #7960bd;
+}
+
+.settings-toggle.on span {
+  transform: translateX(18px);
+}
+
+.chat-list.compact {
+  gap: 3px;
+}
+
+.chat-list.compact .chat-item {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+@media (max-width: 700px) {
+  .settings-panel {
+    padding: 12px 10px 24px;
+  }
+
+  .settings-profile-card {
+    padding: 14px;
+  }
+}
