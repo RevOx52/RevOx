@@ -5,7 +5,7 @@ import type { Socket } from "socket.io-client";
 import {
   Search, Plus, MessageCircle, Users, Settings, UserRound, PhoneOff,
   Send, Paperclip, MoreHorizontal, Phone, Video,
-  CheckCheck, ArrowLeft, LogOut, Mail, LockKeyhole,
+  Check, CheckCheck, ArrowLeft, LogOut, Mail, LockKeyhole,
   ArrowRight, X, LoaderCircle, RefreshCw, Mic, MicOff, VideoOff
 } from "lucide-react";
 
@@ -18,6 +18,8 @@ type User = {
   first_name?: string;
   last_name?: string;
   avatar?: string;
+  online?: boolean;
+  last_seen?: string | null;
 };
 
 type Chat = {
@@ -249,6 +251,8 @@ export default function App() {
   const [sessions, setSessions] = useState<DeviceSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionAction, setSessionAction] = useState("");
+  const [viewedProfile, setViewedProfile] = useState<User | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
 
@@ -258,6 +262,31 @@ export default function App() {
 
   const selected = chats.find(chat => chat.id === activeChat);
   const currentMessages = activeChat ? messages[activeChat] || [] : [];
+
+  async function openPeerProfile() {
+    const peerId = selected?.other_user_id;
+    if (!peerId || profileLoading) return;
+
+    setProfileLoading(true);
+    setError("");
+
+    try {
+      const result = await request<{
+        success: boolean;
+        user: User;
+      }>(`/api/user/${peerId}`, token);
+
+      setViewedProfile(result.user);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось загрузить профиль."
+      );
+    } finally {
+      setProfileLoading(false);
+    }
+  }
 
   function updateCall(next: CallState | null) {
     callRef.current = next;
@@ -1764,9 +1793,21 @@ export default function App() {
                 onClick={() => setMobileChatOpen(false)}>
                 <ArrowLeft size={20} />
               </button>
-              <div className="avatar" style={{ background: avatarColor(selected.id) }}>
+              <button
+                type="button"
+                className="avatar"
+                title="Открыть профиль"
+                onClick={openPeerProfile}
+                disabled={profileLoading || !selected.other_user_id}
+                style={{
+                  background: avatarColor(selected.id),
+                  border: 0,
+                  cursor: "pointer",
+                  font: "inherit"
+                }}
+              >
                 {chatName(selected).slice(0, 1).toUpperCase()}
-              </div>
+              </button>
               <div className="header-person">
                 <strong>{chatName(selected)}</strong>
                 <span>
@@ -1816,7 +1857,7 @@ export default function App() {
                           {mine && (
                             msg.read
                               ? <CheckCheck size={14} color="#55a6ff" />
-                              : <CheckCheck size={14} />
+                              : <Check size={14} />
                           )}
                         </div>
                       </div>
@@ -1937,6 +1978,95 @@ export default function App() {
           </div>
         )}
       </section>
+
+      {viewedProfile && (
+        <div
+          onClick={() => setViewedProfile(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            display: "grid",
+            placeItems: "center",
+            padding: 20,
+            background: "rgba(0,0,0,0.72)"
+          }}
+        >
+          <section
+            onClick={event => event.stopPropagation()}
+            style={{
+              width: "min(400px, 100%)",
+              padding: 24,
+              borderRadius: 22,
+              color: "#fff",
+              background: "#17191f",
+              border: "1px solid #343943",
+              boxShadow: "0 20px 70px rgba(0,0,0,0.45)"
+            }}
+          >
+            <div style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 24
+            }}>
+              <strong style={{ fontSize: 18 }}>Профиль</strong>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setViewedProfile(null)}
+                title="Закрыть"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 10,
+              textAlign: "center"
+            }}>
+              <div style={{
+                width: 88,
+                height: 88,
+                borderRadius: "50%",
+                display: "grid",
+                placeItems: "center",
+                background: avatarColor(viewedProfile.id),
+                fontSize: 34,
+                fontWeight: 700
+              }}>
+                {(viewedProfile.first_name || viewedProfile.username || "?")
+                  .slice(0, 1).toUpperCase()}
+              </div>
+
+              <strong style={{ fontSize: 21 }}>
+                {userName(viewedProfile)}
+              </strong>
+
+              {viewedProfile.username && (
+                <span style={{ color: "#a5adba" }}>
+                  @{viewedProfile.username}
+                </span>
+              )}
+
+              <span style={{
+                color: viewedProfile.online ? "#55d69a" : "#a5adba",
+                fontSize: 14,
+                marginTop: 6
+              }}>
+                {viewedProfile.online
+                  ? "● В сети"
+                  : viewedProfile.last_seen
+                    ? `Был(а) в сети ${formatTime(viewedProfile.last_seen)}`
+                    : "Не в сети"}
+              </span>
+            </div>
+          </section>
+        </div>
+      )}
 
       {callState && (
         <div className="call-overlay">
