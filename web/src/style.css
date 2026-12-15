@@ -717,3 +717,248 @@ button { color: inherit; }
   }
 }
 
+
+
+/* RevOx responsive navigation and fixed chat header */
+
+.app-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-list,
+.contact-list {
+  min-height: 0;
+}
+
+.side-nav {
+  flex-shrink: 0;
+  margin-top: auto;
+}
+
+.conversation {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.conversation-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex-shrink: 0;
+}
+
+.messages-area {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.composer {
+  flex-shrink: 0;
+}
+
+@media (max-width: 700px) {
+  .sidebar {
+    height: 100dvh;
+    min-height: 0;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .side-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    margin: 0 -4px;
+    padding: 8px 0 max(6px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: #101116;
+  }
+
+  .nav-item {
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 2px;
+    border-radius: 10px;
+    font-size: 10px;
+    text-align: center;
+  }
+
+  .nav-item svg {
+    flex-shrink: 0;
+  }
+
+  .account {
+    display: none;
+  }
+
+  .conversation {
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .conversation-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: 67px;
+    padding: 0 12px;
+  }
+
+  .messages-area {
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+
+  .composer {
+    margin-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+
+
+/* REV0X_MOBILE_HEADER_NAV_V2 */
+.app-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sidebar {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-list,
+.contact-list {
+  min-height: 0;
+}
+
+.side-nav {
+  flex-shrink: 0;
+}
+
+.conversation {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.conversation-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  flex-shrink: 0;
+}
+
+.header-person {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.header-person strong,
+.header-person span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-actions,
+.header-actions .icon-button,
+.conversation-header > .avatar,
+.conversation-header > .mobile-back {
+  flex-shrink: 0;
+}
+
+.messages-area {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.composer {
+  flex-shrink: 0;
+}
+
+@media (max-width: 700px) {
+  .sidebar {
+    width: 100%;
+    min-width: 0;
+    height: 100dvh;
+    min-height: 0;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .side-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    margin: auto -4px 0;
+    padding: 8px 0 max(6px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: #101116;
+  }
+
+  .nav-item {
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 2px;
+    border-radius: 10px;
+    font-size: 10px;
+    text-align: center;
+  }
+
+  .nav-item svg {
+    flex-shrink: 0;
+  }
+
+  .account {
+    display: none;
+  }
+
+  .conversation {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .conversation-header {
+    height: 67px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .header-person strong {
+    font-size: 12px;
+  }
+
+  .header-person span {
+    font-size: 9px;
+  }
+
+  .header-actions {
+    gap: 0;
+  }
+
+  .header-actions .icon-button {
+    width: 33px;
+    min-width: 33px;
+    padding: 0;
+  }
+
+  .messages-area {
+    padding: 20px 13px;
+  }
+
+  .composer {
+    margin: 0 10px max(12px, env(safe-area-inset-bottom));
+  }
+}
