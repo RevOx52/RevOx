@@ -5,7 +5,7 @@ import type { Socket } from "socket.io-client";
 import {
   Search, Plus, MessageCircle, Users, Settings, UserRound, PhoneOff,
   Send, Paperclip, MoreHorizontal, Phone, Video,
-  Check, CheckCheck, ArrowLeft, LogOut, Mail, LockKeyhole,
+  Check, CheckCheck, ArrowLeft, LogOut, Mail, LockKeyhole, Play, Pause,
   ArrowRight, X, LoaderCircle, RefreshCw, Mic, MicOff, VideoOff
 } from "lucide-react";
 
@@ -124,13 +124,30 @@ function formatTime(value?: string) {
   });
 }
 
+function formatAudioTime(value: number) {
+  if (!Number.isFinite(value) || value < 0) return "0:00";
+  const minutes = Math.floor(value / 60);
+  const seconds = Math.floor(value % 60).toString().padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
 function MediaPreview({ media, token }: { media: Media; token: string }) {
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
+
+    setSrc("");
+    setFailed(false);
+    setPlaying(false);
+    setDuration(0);
+    setCurrentTime(0);
 
     fetch(`${API}${media.url}`, {
       headers: { Authorization: `Bearer ${token}` }
@@ -154,17 +171,97 @@ function MediaPreview({ media, token }: { media: Media; token: string }) {
     };
   }, [media.url, token]);
 
-  if (failed) return <div>Не удалось загрузить файл</div>;
-  if (!src) return <div>Загрузка файла...</div>;
+  if (failed) return <div className="media-error">Не удалось загрузить файл</div>;
+  if (!src) return <div className="media-loading">Загрузка файла...</div>;
 
   if (media.mime_type.startsWith("audio/")) {
+    const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
+    const bars = Array.from({ length: 42 }, (_, index) => {
+      const wave = Math.abs(Math.sin((index + 1) * 12.9898 + media.id * 4.17));
+      return 5 + Math.round(wave * 17);
+    });
+
+    function togglePlayback() {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      if (audio.paused) {
+        void audio.play().catch(() => setPlaying(false));
+      } else {
+        audio.pause();
+      }
+    }
+
+    function seekWave(event: React.MouseEvent<HTMLDivElement>) {
+      const audio = audioRef.current;
+      if (!audio || !Number.isFinite(audio.duration)) return;
+
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      audio.currentTime = ratio * audio.duration;
+      setCurrentTime(audio.currentTime);
+    }
+
     return (
-      <audio
-        src={src}
-        controls
-        preload="metadata"
-        style={{ display: "block", width: "min(280px, 100%)", marginBottom: 8 }}
-      />
+      <div className="voice-player REV0X_CALL_VOICE_PLAYER_V1">
+        <audio
+          ref={audioRef}
+          src={src}
+          preload="metadata"
+          onLoadedMetadata={event => {
+            const value = event.currentTarget.duration;
+            if (Number.isFinite(value)) setDuration(value);
+          }}
+          onTimeUpdate={event => setCurrentTime(event.currentTarget.currentTime)}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => {
+            setPlaying(false);
+            setCurrentTime(0);
+          }}
+        />
+
+        <button
+          type="button"
+          className="voice-play-button"
+          onClick={togglePlayback}
+          aria-label={playing ? "Пауза" : "Воспроизвести голосовое сообщение"}
+        >
+          {playing ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
+        </button>
+
+        <div className="voice-player-main">
+          <div
+            className="voice-wave"
+            role="slider"
+            aria-label="Позиция воспроизведения"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(currentTime)}
+            tabIndex={0}
+            onClick={seekWave}
+            onKeyDown={event => {
+              const audio = audioRef.current;
+              if (!audio || !Number.isFinite(audio.duration)) return;
+              if (event.key === "ArrowRight") audio.currentTime = Math.min(audio.duration, audio.currentTime + 5);
+              if (event.key === "ArrowLeft") audio.currentTime = Math.max(0, audio.currentTime - 5);
+            }}
+          >
+            {bars.map((height, index) => (
+              <span
+                key={index}
+                className={index / bars.length <= progress / 100 ? "voice-wave-bar played" : "voice-wave-bar"}
+                style={{ height: `${height}px` }}
+              />
+            ))}
+          </div>
+
+          <div className="voice-player-meta">
+            <span>{formatAudioTime(playing || currentTime > 0 ? currentTime : duration)}</span>
+            <span>{formatAudioTime(duration)}</span>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -174,7 +271,7 @@ function MediaPreview({ media, token }: { media: Media; token: string }) {
         src={src}
         controls
         playsInline
-        style={{ display: "block", maxWidth: "100%", maxHeight: 360, borderRadius: 12, marginBottom: 8 }}
+        className="media-video"
       />
     );
   }
@@ -183,7 +280,7 @@ function MediaPreview({ media, token }: { media: Media; token: string }) {
     <img
       src={src}
       alt="Изображение"
-      style={{ display: "block", maxWidth: "100%", maxHeight: 360, objectFit: "contain", borderRadius: 12, marginBottom: 8 }}
+      className="media-image"
     />
   );
 }
@@ -2295,65 +2392,75 @@ export default function App() {
 
       {callState && (
         <div className="call-overlay">
-          <div className="call-screen">
-            <div className="call-topline">
-              <span>RevOx • {callState.video ? "Видеозвонок" : "Аудиозвонок"}</span>
-              <button className="call-close" onClick={endCall} title="Закрыть">
-                <X size={20} />
+          <section className={`call-screen ${callState.video ? "video-call-screen" : "audio-call-screen"}`}>
+            <header className="call-topline">
+              <span>{callState.video ? "Видеозвонок" : "Аудиозвонок"}</span>
+              <button className="call-close" onClick={endCall} title="Завершить звонок" aria-label="Завершить звонок">
+                <X size={21} />
               </button>
-            </div>
-
-            <div className="call-person">
-              <div className="call-avatar">
-                {callState.peerName.slice(0, 1).toUpperCase()}
-              </div>
-              <h2>{callState.peerName}</h2>
-              <p>
-                {callState.status === "incoming"
-                  ? "Входящий вызов"
-                  : callState.status === "calling"
-                    ? "Вызов собеседника..."
-                    : callState.status === "connecting"
-                      ? "Подключение..."
-                      : formatCallDuration(callDuration)}
-              </p>
-            </div>
+            </header>
 
             {callState.status !== "incoming" && (
-              <>
-                <audio ref={remoteAudioRef} autoPlay style={{ display: "none" }} />
+              <audio ref={remoteAudioRef} autoPlay playsInline className="call-audio-output" />
+            )}
 
-                {callState.video && (
-                  <div className="call-video-stage">
-                    <video
-                      ref={remoteVideoRef}
-                      autoPlay
-                      playsInline
-                      className="call-remote-video"
-                    />
-                    <video
-                      ref={localVideoRef}
-                      autoPlay
-                      muted
-                      playsInline
-                      className="call-local-video"
-                    />
-                    {!cameraEnabled && (
-                      <div className="camera-disabled-label">Камера выключена</div>
-                    )}
-                  </div>
+            {callState.video ? (
+              <div className="call-video-stage">
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  className="call-remote-video"
+                />
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="call-local-video"
+                />
+                {!cameraEnabled && (
+                  <div className="camera-disabled-label">Камера выключена</div>
                 )}
-              </>
+                <div className="video-call-person">
+                  <strong>{callState.peerName}</strong>
+                  <span>
+                    {callState.status === "incoming" ? "Входящий звонок"
+                      : callState.status === "calling" ? "Вызов…"
+                      : callState.status === "connecting" ? "Соединение…"
+                      : formatCallDuration(callDuration)}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="call-person">
+                <div className="call-avatar">
+                  {callState.peerName.slice(0, 1).toUpperCase()}
+                </div>
+                <h2>{callState.peerName}</h2>
+                <p>
+                  {callState.status === "incoming" ? "Входящий звонок"
+                    : callState.status === "calling" ? "Вызов…"
+                    : callState.status === "connecting" ? "Соединение…"
+                    : formatCallDuration(callDuration)}
+                </p>
+                {callState.status === "calling" && (
+                  <span className="call-substatus">Ожидание ответа</span>
+                )}
+                {callState.status === "connecting" && (
+                  <span className="call-substatus">Устанавливаем соединение</span>
+                )}
+              </div>
             )}
 
             {callState.status === "incoming" ? (
-              <div className="call-controls">
+              <div className="call-controls incoming-controls">
                 <button className="call-control reject" onClick={rejectIncomingCall}>
-                  <PhoneOff size={22} />
+                  <PhoneOff size={25} />
                   <span>Отклонить</span>
                 </button>
                 <button className="call-control accept" onClick={() => void acceptIncomingCall()}>
-                  <Phone size={22} />
+                  <Phone size={25} />
                   <span>Принять</span>
                 </button>
               </div>
@@ -2363,7 +2470,7 @@ export default function App() {
                   className={micMuted ? "call-control active" : "call-control"}
                   onClick={toggleMicrophone}
                 >
-                  {micMuted ? <MicOff size={22} /> : <Mic size={22} />}
+                  {micMuted ? <MicOff size={24} /> : <Mic size={24} />}
                   <span>{micMuted ? "Включить звук" : "Микрофон"}</span>
                 </button>
 
@@ -2373,26 +2480,25 @@ export default function App() {
                       className={!cameraEnabled ? "call-control active" : "call-control"}
                       onClick={toggleCamera}
                     >
-                      {cameraEnabled ? <Video size={22} /> : <VideoOff size={22} />}
+                      {cameraEnabled ? <Video size={24} /> : <VideoOff size={24} />}
                       <span>{cameraEnabled ? "Камера" : "Включить"}</span>
                     </button>
                     <button className="call-control" onClick={() => void switchCamera()}>
-                      <RefreshCw size={22} />
-                      <span>Сменить</span>
+                      <RefreshCw size={24} />
+                      <span>Развернуть</span>
                     </button>
                   </>
                 )}
 
-                <button className="call-control reject" onClick={endCall}>
-                  <PhoneOff size={22} />
+                <button className="call-control reject end-call-control" onClick={endCall}>
+                  <PhoneOff size={25} />
                   <span>Завершить</span>
                 </button>
               </div>
             )}
-          </div>
+          </section>
         </div>
       )}
-
       {error && (
         <div className="toast-error">
           <span>{error}</span>
