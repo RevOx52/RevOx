@@ -15,6 +15,7 @@ router.get("/", auth, async (req, res) => {
                 u.last_name,
                 u.username,
                 u.avatar,
+                u.last_seen,
                 (
                     SELECT m.text
                     FROM messages m

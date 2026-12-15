@@ -28,6 +28,8 @@ type Chat = {
   username?: string;
   avatar?: string;
   last_message?: string;
+  online?: boolean;
+  last_seen?: string | null;
 };
 
 type Contact = User;
@@ -194,6 +196,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
 
   const [chats, setChats] = useState<Chat[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<Record<number, boolean>>({});
   const chatsRef = useRef<Chat[]>([]);
   const [activeChat, setActiveChat] = useState<number | null>(null);
   const [messages, setMessages] = useState<Record<number, Message[]>>({});
@@ -793,6 +796,16 @@ export default function App() {
         ...prev,
         [chatId]: result.messages || []
       }));
+
+      const latestIncoming = [...(result.messages || [])]
+        .filter(item => Number(item.sender_id) !== Number(user?.id))
+        .at(-1);
+
+      if (latestIncoming) {
+        await request(`/api/messages/${chatId}/read`, token, {
+          upToMessageId: latestIncoming.id
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось загрузить сообщения.");
     }
@@ -840,6 +853,47 @@ export default function App() {
 
     socket.on("connect_error", err => {
       console.error("RevOx socket:", err.message);
+    });
+
+    socket.on("user_online", (payload: { userId: number; online: boolean }) => {
+      setOnlineUsers(prev => ({ ...prev, [Number(payload.userId)]: true }));
+    });
+
+    socket.on("user_offline", (payload: { userId: number; online: boolean }) => {
+      setOnlineUsers(prev => ({ ...prev, [Number(payload.userId)]: false }));
+    });
+
+    socket.on("user_status", (payload: { userId: number; online: boolean }) => {
+      setOnlineUsers(prev => ({
+        ...prev,
+        [Number(payload.userId)]: Boolean(payload.online)
+      }));
+    });
+
+    socket.on("messages_read", (payload: {
+      chatId: number;
+      userId: number;
+      upToMessageId: number;
+    }) => {
+      setMessages(prev => {
+        const list = prev[Number(payload.chatId)] || [];
+        return {
+          ...prev,
+          [Number(payload.chatId)]: list.map(item =>
+            Number(item.sender_id) === Number(user?.id) &&
+            Number(item.id) <= Number(payload.upToMessageId)
+              ? { ...item, read: 1 }
+              : item
+          )
+        };
+      });
+    });
+
+    socket.on("connect", () => {
+      const currentChats = chatsRef.current;
+      currentChats.forEach(chat => {
+        if (chat.other_user_id) socket.emit("get_user_status", chat.other_user_id);
+      });
     });
 
     socket.on("call:incoming", (payload: {
@@ -956,6 +1010,12 @@ export default function App() {
     if (!activeChat || !token) return;
 
     socketRef.current?.emit("joinChat", activeChat);
+
+    const peer = chatsRef.current.find(chat => chat.id === activeChat);
+    if (peer?.other_user_id) {
+      socketRef.current?.emit("get_user_status", peer.other_user_id);
+    }
+
     loadMessages(activeChat);
   }, [activeChat, token]);
 
@@ -1542,7 +1602,13 @@ export default function App() {
               </div>
               <div className="header-person">
                 <strong>{chatName(selected)}</strong>
-                <span>Личный чат</span>
+                <span>
+                  {selected.other_user_id && onlineUsers[selected.other_user_id]
+                    ? "в сети"
+                    : selected.last_seen
+                      ? `был(а) в сети ${formatTime(selected.last_seen)}`
+                      : "не в сети"}
+                </span>
               </div>
               <div className="header-actions">
                 <button
@@ -1580,7 +1646,11 @@ export default function App() {
                         {msg.text && <p>{msg.text}</p>}
                         <div className="message-meta">
                           <time>{formatTime(msg.created_at)}</time>
-                          {mine && <CheckCheck size={14} />}
+                          {mine && (
+                            msg.read
+                              ? <CheckCheck size={14} color="#55a6ff" />
+                              : <CheckCheck size={14} />
+                          )}
                         </div>
                       </div>
                     </div>
