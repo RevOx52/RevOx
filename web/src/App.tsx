@@ -253,6 +253,7 @@ export default function App() {
   const [sessionAction, setSessionAction] = useState("");
   const [viewedProfile, setViewedProfile] = useState<User | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
 
@@ -285,6 +286,51 @@ export default function App() {
       );
     } finally {
       setProfileLoading(false);
+    }
+  }
+
+  async function clearChatHistory() {
+    if (!activeChat || !window.confirm("Очистить историю этого чата только у себя?")) return;
+    try {
+      const response = await fetch(`${API}/api/chats/${activeChat}/history`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const result = await response.json();
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || "Не удалось очистить историю.");
+      }
+      setMessages(prev => ({ ...prev, [activeChat]: [] }));
+      setChatMenuOpen(false);
+      setNotice("История чата очищена.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка очистки истории.");
+    }
+  }
+
+  async function deleteCurrentChat() {
+    if (!activeChat || !window.confirm("Удалить этот чат из вашего списка?")) return;
+    try {
+      const response = await fetch(`${API}/api/chats/${activeChat}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const result = await response.json();
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || "Не удалось удалить чат.");
+      }
+      setChats(prev => prev.filter(chat => chat.id !== activeChat));
+      setMessages(prev => {
+        const next = { ...prev };
+        delete next[activeChat];
+        return next;
+      });
+      setActiveChat(null);
+      setMobileChatOpen(false);
+      setChatMenuOpen(false);
+      setNotice("Чат удалён из вашего списка.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка удаления чата.");
     }
   }
 
@@ -1833,7 +1879,59 @@ export default function App() {
                 >
                   <Video size={20} />
                 </button>
-                <button className="icon-button" title="Дополнительно"><MoreHorizontal size={21} /></button>
+                <div style={{ position: "relative" }}>
+                  <button
+                    className="icon-button"
+                    title="Дополнительно"
+                    aria-expanded={chatMenuOpen}
+                    onClick={() => setChatMenuOpen(value => !value)}
+                  >
+                    <MoreHorizontal size={21} />
+                  </button>
+                  {chatMenuOpen && (
+                    <div
+                      role="menu"
+                      style={{
+                        position: "absolute",
+                        right: 0,
+                        top: "calc(100% + 10px)",
+                        zIndex: 50,
+                        width: 230,
+                        padding: 6,
+                        border: "1px solid rgba(255,255,255,.1)",
+                        borderRadius: 14,
+                        background: "#17191f",
+                        boxShadow: "0 12px 35px rgba(0,0,0,.4)"
+                      }}
+                    >
+                      {[
+                        { label: "Профиль собеседника", action: () => { setChatMenuOpen(false); void openPeerProfile(); } },
+                        { label: "Очистить историю", action: () => void clearChatHistory(), danger: true },
+                        { label: "Удалить чат", action: () => void deleteCurrentChat(), danger: true }
+                      ].map(item => (
+                        <button
+                          key={item.label}
+                          role="menuitem"
+                          onClick={item.action}
+                          style={{
+                            display: "block",
+                            width: "100%",
+                            padding: "11px 12px",
+                            border: 0,
+                            borderRadius: 9,
+                            background: "transparent",
+                            color: item.danger ? "#ff7777" : "#f1f2f5",
+                            textAlign: "left",
+                            cursor: "pointer",
+                            fontSize: 14
+                          }}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </header>
 
