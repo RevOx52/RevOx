@@ -11,6 +11,7 @@ const authRoute = require("./routes/auth");
 const userRoute = require("./routes/user");
 const chatsRoute = require("./routes/chats");
 const messagesRoute = require("./routes/messages");
+const sessionsRoute = require("./routes/sessions");
 const notificationsRoute = require("./routes/notifications");
 const uploadRoute = require("./routes/upload");
 const mediaRoute = require("./routes/media");
@@ -139,6 +140,8 @@ app.use(
     "/api/messages",
     messagesRoute
 );
+
+app.use("/api/sessions", sessionsRoute);
 
 app.use(
     "/api/notifications",

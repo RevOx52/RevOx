@@ -386,18 +386,18 @@ router.post("/:messageId/reactions", auth, async (req, res) => {
 
         await database.query(
             `INSERT INTO message_reactions
-                (message_id, user_id, emoji)
+                (message_id, user_id, reaction)
              VALUES ($1, $2, $3)
-             ON CONFLICT (message_id, user_id, emoji) DO NOTHING`,
+             ON CONFLICT (message_id, user_id, reaction) DO NOTHING`,
             [messageId, userId, emoji]
         );
 
         const reactions = await database.query(
-            `SELECT emoji, COUNT(*)::int AS count,
+            `SELECT reaction AS emoji, COUNT(*)::int AS count,
                     ARRAY_AGG(user_id) AS user_ids
              FROM message_reactions
              WHERE message_id = $1
-             GROUP BY emoji`,
+             GROUP BY reaction`,
             [messageId]
         );
 
@@ -432,16 +432,16 @@ router.delete("/:messageId/reactions", auth, async (req, res) => {
 
         await database.query(
             `DELETE FROM message_reactions
-             WHERE message_id = $1 AND user_id = $2 AND emoji = $3`,
+             WHERE message_id = $1 AND user_id = $2 AND reaction = $3`,
             [messageId, userId, emoji]
         );
 
         const reactions = await database.query(
-            `SELECT emoji, COUNT(*)::int AS count,
+            `SELECT reaction AS emoji, COUNT(*)::int AS count,
                     ARRAY_AGG(user_id) AS user_ids
              FROM message_reactions
              WHERE message_id = $1
-             GROUP BY emoji`,
+             GROUP BY reaction`,
             [messageId]
         );
 
@@ -611,12 +611,12 @@ router.get("/:chatId", auth, async (req, res) => {
                     )
                 ) AS items
                 FROM (
-                    SELECT emoji,
+                    SELECT reaction AS emoji,
                            COUNT(*)::int AS reaction_count,
                            ARRAY_AGG(user_id) AS user_ids
                     FROM message_reactions
                     WHERE message_id = msg.id
-                    GROUP BY emoji
+                    GROUP BY reaction
                 ) grouped
              ) reactions ON TRUE
              WHERE msg.chat_id = $1
