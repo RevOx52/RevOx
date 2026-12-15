@@ -1889,26 +1889,7 @@ export default function App() {
           </div>
         )}
 
-        <nav className="side-nav">
-          {[
-            { id: "chats", label: "Сообщения", icon: MessageCircle },
-            { id: "contacts", label: "Контакты", icon: Users },
-                        { id: "settings", label: "Настройки", icon: Settings }
-          ].map(item => {
-            const Icon = item.icon;
-            return (
-              <button key={item.id}
-                className={tab === item.id ? "nav-item selected" : "nav-item"}
-                onClick={() => {
-                  setTab(item.id);
-                  setMobileChatOpen(false);
-                }}>
-                <Icon size={19} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+
 
         <div className="account">
           <div className="avatar account-avatar">
@@ -2196,6 +2177,29 @@ export default function App() {
             <div className="welcome-logo">R</div>
             <h2>Добро пожаловать в RevOx</h2>
             <p>Выберите чат или найдите пользователя, чтобы начать общение.</p>
+            <nav className="home-nav">
+              {[
+                { id: "chats", label: "Сообщения", icon: MessageCircle, hint: "Ваши диалоги" },
+                { id: "contacts", label: "Контакты", icon: Users, hint: "Найти людей" },
+                { id: "settings", label: "Настройки", icon: Settings, hint: "Аккаунт и приложение" }
+              ].map(item => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    className={tab === item.id ? "home-nav-item selected" : "home-nav-item"}
+                    onClick={() => {
+                      setTab(item.id);
+                      setMobileChatOpen(false);
+                    }}
+                  >
+                    <span className="home-nav-icon"><Icon size={22} /></span>
+                    <strong>{item.label}</strong>
+                    <small>{item.hint}</small>
+                  </button>
+                );
+              })}
+            </nav>
             <button className="small-button" onClick={() => {
               setTab("contacts");
               setMobileChatOpen(false);
