@@ -34,6 +34,16 @@ type Chat = {
 
 type Contact = User;
 
+type DeviceSession = {
+  id: string;
+  device_name?: string | null;
+  user_agent?: string | null;
+  ip_address?: string | null;
+  created_at?: string;
+  last_used_at?: string;
+  expires_at?: string;
+};
+
 type Media = {
   id: number;
   mime_type: string;
@@ -236,6 +246,9 @@ export default function App() {
   const [contactSearch, setContactSearch] = useState("");
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [sessions, setSessions] = useState<DeviceSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionAction, setSessionAction] = useState("");
 
   const socketRef = useRef<Socket | null>(null);
 
@@ -784,6 +797,81 @@ export default function App() {
     );
     setChats(result.chats || []);
   }
+
+  async function loadSessions() {
+    if (!token) return;
+
+    setSessionsLoading(true);
+    try {
+      const result = await request<{
+        success: boolean;
+        sessions: DeviceSession[];
+      }>("/api/sessions", token);
+
+      setSessions(result.sessions || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось загрузить сеансы.");
+    } finally {
+      setSessionsLoading(false);
+    }
+  }
+
+  async function revokeSession(sessionId: string) {
+    if (!token || sessionAction) return;
+
+    setSessionAction(sessionId);
+    setError("");
+
+    try {
+      const response = await fetch(`${API}/api/sessions/${encodeURIComponent(sessionId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const result = await response.json();
+
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || "Не удалось завершить сеанс.");
+      }
+
+      setSessions(prev => prev.filter(session => session.id !== sessionId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось завершить сеанс.");
+    } finally {
+      setSessionAction("");
+    }
+  }
+
+  async function revokeAllSessions() {
+    if (!token || sessionAction) return;
+
+    setSessionAction("all");
+    setError("");
+
+    try {
+      const response = await fetch(`${API}/api/sessions`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const result = await response.json();
+
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || "Не удалось завершить сеансы.");
+      }
+
+      setSessions([]);
+      logout();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось завершить сеансы.");
+    } finally {
+      setSessionAction("");
+    }
+  }
+
+  useEffect(() => {
+    if (tab === "settings" && token) {
+      void loadSessions();
+    }
+  }, [tab, token]);
 
   async function loadMessages(chatId: number) {
     try {
@@ -1543,10 +1631,89 @@ export default function App() {
               <div><strong>Аккаунт</strong><span>{user?.email}</span></div>
               <UserRound size={19} />
             </div>
+
             <div className="settings-item">
               <div><strong>Подключение</strong><span>RevOx API</span></div>
               <span className="connection-dot" />
             </div>
+
+            <div style={{ marginTop: 22 }}>
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                marginBottom: 12
+              }}>
+                <strong>Активные сеансы</strong>
+                <button
+                  className="icon-button"
+                  title="Обновить список"
+                  onClick={() => void loadSessions()}
+                  disabled={sessionsLoading || Boolean(sessionAction)}
+                >
+                  <RefreshCw size={17} />
+                </button>
+              </div>
+
+              {sessionsLoading ? (
+                <div className="empty-state">Загрузка сеансов...</div>
+              ) : sessions.length === 0 ? (
+                <div className="empty-state">Активных сеансов нет.</div>
+              ) : (
+                <div style={{ display: "grid", gap: 10 }}>
+                  {sessions.map(session => (
+                    <div
+                      key={session.id}
+                      className="settings-item"
+                      style={{ alignItems: "flex-start", gap: 12 }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <strong>{session.device_name || "Устройство"}</strong>
+                        <span style={{ overflowWrap: "anywhere" }}>
+                          {session.user_agent || "Информация об устройстве недоступна"}
+                        </span>
+                        {session.ip_address && (
+                          <span>IP: {session.ip_address}</span>
+                        )}
+                        {session.last_used_at && (
+                          <span>Последняя активность: {formatTime(session.last_used_at)}</span>
+                        )}
+                      </div>
+                      <button
+                        className="icon-button"
+                        title="Завершить сеанс"
+                        disabled={Boolean(sessionAction)}
+                        onClick={() => void revokeSession(session.id)}
+                      >
+                        {sessionAction === session.id
+                          ? <LoaderCircle className="spin" size={17} />
+                          : <X size={17} />}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {sessions.length > 0 && (
+                <button
+                  className="logout-button"
+                  style={{ marginTop: 12 }}
+                  disabled={Boolean(sessionAction)}
+                  onClick={() => {
+                    if (window.confirm("Завершить все сеансы? Придётся войти заново.")) {
+                      void revokeAllSessions();
+                    }
+                  }}
+                >
+                  {sessionAction === "all"
+                    ? <LoaderCircle className="spin" size={18} />
+                    : <LogOut size={18} />}
+                  Завершить все сеансы
+                </button>
+              )}
+            </div>
+
             <button className="logout-button" onClick={logout}>
               <LogOut size={18} /> Выйти из аккаунта
             </button>
