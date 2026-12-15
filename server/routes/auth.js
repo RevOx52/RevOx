@@ -1,7 +1,7 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { randomInt } = require("crypto");
+const { randomInt, randomUUID } = require("crypto");
 require("dotenv").config();
 
 const sendCode = require("../mail");
@@ -16,25 +16,11 @@ const CODE_TTL = 5 * 60 * 1000;
 const VERIFIED_TTL = 10 * 60 * 1000;
 
 function normalizeEmail(value) {
-    return typeof value === "string"
-        ? value.trim().toLowerCase()
-        : "";
+    return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
 function validEmail(email) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-function makeToken(user) {
-    if (!process.env.JWT_SECRET) {
-        throw new Error("JWT_SECRET is not configured");
-    }
-
-    return jwt.sign(
-        { id: user.id, email: user.email },
-        process.env.JWT_SECRET,
-        { expiresIn: "5y" }
-    );
 }
 
 function publicUser(user) {
@@ -46,6 +32,41 @@ function publicUser(user) {
         last_name: user.last_name || "",
         avatar: user.avatar || ""
     };
+}
+
+async function createAuthSession(req, user) {
+    if (!process.env.JWT_SECRET) {
+        throw new Error("JWT_SECRET is not configured");
+    }
+
+    const sessionId = randomUUID();
+    const userAgent = String(req.get("user-agent") || "").slice(0, 500);
+    const deviceName = userAgent.slice(0, 120) || "Unknown device";
+    const ipAddress = req.ip || null;
+
+    await database.query(
+        `INSERT INTO user_sessions (
+            id, user_id, device_name, user_agent,
+            ip_address, created_at, last_used_at, expires_at
+        )
+        VALUES (
+            $1, $2, $3, $4, $5,
+            NOW(), NOW(), NOW() + INTERVAL '5 years'
+        )`,
+        [sessionId, user.id, deviceName, userAgent, ipAddress]
+    );
+
+    const token = jwt.sign(
+        {
+            id: user.id,
+            email: user.email,
+            sid: sessionId
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: "5y" }
+    );
+
+    return { token, sessionId };
 }
 
 async function findUser(email) {
@@ -61,7 +82,6 @@ async function findUser(email) {
     return users[0] || null;
 }
 
-// Проверка существования аккаунта.
 router.post("/check", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
 
@@ -74,12 +94,9 @@ router.post("/check", async (req, res) => {
 
     try {
         await database.init();
-
         const user = await findUser(email);
 
-        return res.json({
-            exists: Boolean(user)
-        });
+        return res.json({ exists: Boolean(user) });
     } catch (error) {
         console.error("Auth check error:", error.message);
 
@@ -90,7 +107,6 @@ router.post("/check", async (req, res) => {
     }
 });
 
-// Отправка кода подтверждения.
 router.post("/register", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
 
@@ -120,9 +136,7 @@ router.post("/register", async (req, res) => {
             throw error;
         }
 
-        return res.json({
-            success: true
-        });
+        return res.json({ success: true });
     } catch (error) {
         console.error("Send verification code error:", error.message);
 
@@ -133,7 +147,6 @@ router.post("/register", async (req, res) => {
     }
 });
 
-// Проверка кода.
 router.post("/verify", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const code = String(req.body?.code ?? "").trim();
@@ -164,24 +177,21 @@ router.post("/verify", async (req, res) => {
 
     try {
         await database.init();
-
         const user = await findUser(email);
-
         codes.delete(email);
 
         if (user) {
+            const session = await createAuthSession(req, user);
+
             return res.json({
                 success: true,
                 exists: true,
-                token: makeToken(user),
+                token: session.token,
                 user: publicUser(user)
             });
         }
 
-        verifiedEmails.set(
-            email,
-            Date.now() + VERIFIED_TTL
-        );
+        verifiedEmails.set(email, Date.now() + VERIFIED_TTL);
 
         return res.json({
             success: true,
@@ -198,36 +208,27 @@ router.post("/verify", async (req, res) => {
     }
 });
 
-// Создание нового профиля.
 router.post("/complete-registration", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
 
     const firstName = typeof req.body?.firstName === "string"
-        ? req.body.firstName.trim()
-        : "";
+        ? req.body.firstName.trim() : "";
 
     const lastName = typeof req.body?.lastName === "string"
-        ? req.body.lastName.trim()
-        : "";
+        ? req.body.lastName.trim() : "";
 
     const username = typeof req.body?.username === "string"
-        ? req.body.username.trim()
-        : "";
+        ? req.body.username.trim() : "";
 
     const avatar = typeof req.body?.avatar === "string"
-        ? req.body.avatar.trim()
-        : "";
+        ? req.body.avatar.trim() : "";
 
     const password = typeof req.body?.password === "string"
-        ? req.body.password
-        : "";
+        ? req.body.password : "";
 
     const verifiedUntil = verifiedEmails.get(email);
 
-    if (!validEmail(email) ||
-        !verifiedUntil ||
-        Date.now() > verifiedUntil) {
-
+    if (!validEmail(email) || !verifiedUntil || Date.now() > verifiedUntil) {
         verifiedEmails.delete(email);
 
         return res.status(403).json({
@@ -264,9 +265,7 @@ router.post("/complete-registration", async (req, res) => {
 
         if (username) {
             const existing = await database.query(
-                `SELECT id FROM users
-                 WHERE username = $1
-                 LIMIT 1`,
+                `SELECT id FROM users WHERE username = $1 LIMIT 1`,
                 [username]
             );
 
@@ -284,12 +283,8 @@ router.post("/complete-registration", async (req, res) => {
 
         const created = await database.query(
             `INSERT INTO users (
-                email,
-                username,
-                first_name,
-                last_name,
-                avatar,
-                password
+                email, username, first_name,
+                last_name, avatar, password
             )
             VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING id, email, username,
@@ -310,11 +305,12 @@ router.post("/complete-registration", async (req, res) => {
             throw new Error("Created user could not be found");
         }
 
+        const session = await createAuthSession(req, user);
         verifiedEmails.delete(email);
 
         return res.status(201).json({
             success: true,
-            token: makeToken(user),
+            token: session.token,
             user: publicUser(user)
         });
     } catch (error) {
@@ -334,33 +330,25 @@ router.post("/complete-registration", async (req, res) => {
     }
 });
 
-// Совместимость со старым клиентом.
 router.post("/set-password", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const password = req.body?.password;
 
     const firstName = typeof req.body?.firstName === "string"
-        ? req.body.firstName.trim()
-        : "";
+        ? req.body.firstName.trim() : "";
 
     const lastName = typeof req.body?.lastName === "string"
-        ? req.body.lastName.trim()
-        : "";
+        ? req.body.lastName.trim() : "";
 
     const username = typeof req.body?.username === "string"
-        ? req.body.username.trim()
-        : "";
+        ? req.body.username.trim() : "";
 
     const avatar = typeof req.body?.avatar === "string"
-        ? req.body.avatar.trim()
-        : "";
+        ? req.body.avatar.trim() : "";
 
     const verifiedUntil = verifiedEmails.get(email);
 
-    if (!validEmail(email) ||
-        !verifiedUntil ||
-        Date.now() > verifiedUntil) {
-
+    if (!validEmail(email) || !verifiedUntil || Date.now() > verifiedUntil) {
         return res.status(403).json({
             success: false,
             message: "Verify your email first"
@@ -383,9 +371,7 @@ router.post("/set-password", async (req, res) => {
     try {
         await database.init();
 
-        const existingUser = await findUser(email);
-
-        if (existingUser) {
+        if (await findUser(email)) {
             return res.status(409).json({
                 success: false,
                 message: "Account already exists"
@@ -393,9 +379,7 @@ router.post("/set-password", async (req, res) => {
         }
 
         const existingUsername = await database.query(
-            `SELECT id FROM users
-             WHERE username = $1
-             LIMIT 1`,
+            `SELECT id FROM users WHERE username = $1 LIMIT 1`,
             [username]
         );
 
@@ -416,23 +400,17 @@ router.post("/set-password", async (req, res) => {
             VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING id, email, username,
                       first_name, last_name, avatar`,
-            [
-                email,
-                username,
-                firstName,
-                lastName,
-                avatar,
-                hash
-            ]
+            [email, username, firstName, lastName, avatar, hash]
         );
 
         const user = created[0];
+        const session = await createAuthSession(req, user);
 
         verifiedEmails.delete(email);
 
         return res.status(201).json({
             success: true,
-            token: makeToken(user),
+            token: session.token,
             user: publicUser(user)
         });
     } catch (error) {
@@ -452,7 +430,6 @@ router.post("/set-password", async (req, res) => {
     }
 });
 
-// Вход по паролю.
 router.post("/login", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
     const password = req.body?.password;
@@ -485,9 +462,11 @@ router.post("/login", async (req, res) => {
             });
         }
 
+        const session = await createAuthSession(req, user);
+
         return res.json({
             success: true,
-            token: makeToken(user),
+            token: session.token,
             user: publicUser(user)
         });
     } catch (error) {

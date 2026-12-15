@@ -25,9 +25,7 @@ function getPool() {
 }
 
 async function init() {
-    if (initPromise) {
-        return initPromise;
-    }
+    if (initPromise) return initPromise;
 
     initPromise = (async () => {
         const db = getPool();
@@ -42,8 +40,12 @@ async function init() {
                 avatar TEXT,
                 password TEXT,
                 created_at TIMESTAMPTZ DEFAULT NOW(),
-                push_token TEXT
+                push_token TEXT,
+                last_seen TIMESTAMPTZ
             );
+
+            ALTER TABLE users
+                ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ;
 
             CREATE TABLE IF NOT EXISTS chats (
                 id BIGSERIAL PRIMARY KEY,
@@ -60,17 +62,6 @@ async function init() {
                 UNIQUE(chat_id, user_id)
             );
 
-            CREATE TABLE IF NOT EXISTS messages (
-                id BIGSERIAL PRIMARY KEY,
-                chat_id BIGINT NOT NULL
-                    REFERENCES chats(id) ON DELETE CASCADE,
-                sender_id BIGINT NOT NULL
-                    REFERENCES users(id),
-                text TEXT NOT NULL,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                "read" INTEGER DEFAULT 0
-            );
-
             CREATE TABLE IF NOT EXISTS media_files (
                 id BIGSERIAL PRIMARY KEY,
                 chat_id BIGINT NOT NULL
@@ -83,12 +74,101 @@ async function init() {
                 created_at TIMESTAMPTZ DEFAULT NOW()
             );
 
+            CREATE TABLE IF NOT EXISTS messages (
+                id BIGSERIAL PRIMARY KEY,
+                chat_id BIGINT NOT NULL
+                    REFERENCES chats(id) ON DELETE CASCADE,
+                sender_id BIGINT NOT NULL
+                    REFERENCES users(id),
+                text TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                "read" INTEGER DEFAULT 0,
+                type TEXT NOT NULL DEFAULT 'text',
+                media_id BIGINT
+                    REFERENCES media_files(id) ON DELETE SET NULL,
+                edited_at TIMESTAMPTZ,
+                deleted_at TIMESTAMPTZ,
+                pinned_at TIMESTAMPTZ,
+                reply_to_message_id BIGINT
+                    REFERENCES messages(id) ON DELETE SET NULL,
+                forwarded_from_message_id BIGINT
+                    REFERENCES messages(id) ON DELETE SET NULL
+            );
+
             ALTER TABLE messages
                 ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'text';
 
             ALTER TABLE messages
                 ADD COLUMN IF NOT EXISTS media_id BIGINT
                 REFERENCES media_files(id) ON DELETE SET NULL;
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS reply_to_message_id BIGINT
+                REFERENCES messages(id) ON DELETE SET NULL;
+
+            ALTER TABLE messages
+                ADD COLUMN IF NOT EXISTS forwarded_from_message_id BIGINT
+                REFERENCES messages(id) ON DELETE SET NULL;
+
+            CREATE TABLE IF NOT EXISTS message_receipts (
+                id BIGSERIAL PRIMARY KEY,
+                message_id BIGINT NOT NULL
+                    REFERENCES messages(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL
+                    REFERENCES users(id) ON DELETE CASCADE,
+                delivered_at TIMESTAMPTZ,
+                read_at TIMESTAMPTZ,
+                UNIQUE(message_id, user_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS message_reactions (
+                id BIGSERIAL PRIMARY KEY,
+                message_id BIGINT NOT NULL
+                    REFERENCES messages(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL
+                    REFERENCES users(id) ON DELETE CASCADE,
+                reaction TEXT NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                UNIQUE(message_id, user_id, reaction)
+            );
+
+            CREATE TABLE IF NOT EXISTS message_user_deletions (
+                id BIGSERIAL PRIMARY KEY,
+                message_id BIGINT NOT NULL
+                    REFERENCES messages(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL
+                    REFERENCES users(id) ON DELETE CASCADE,
+                UNIQUE(message_id, user_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                id UUID PRIMARY KEY,
+                user_id BIGINT NOT NULL
+                    REFERENCES users(id) ON DELETE CASCADE,
+                device_name TEXT NOT NULL DEFAULT 'Unknown device',
+                user_agent TEXT,
+                ip_address TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                expires_at TIMESTAMPTZ NOT NULL,
+                revoked_at TIMESTAMPTZ
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_user_sessions_user
+                ON user_sessions(user_id);
+
+            CREATE INDEX IF NOT EXISTS idx_user_sessions_active
+                ON user_sessions(user_id, expires_at)
+                WHERE revoked_at IS NULL;
 
             CREATE TABLE IF NOT EXISTS turn_credentials (
                 id BIGSERIAL PRIMARY KEY,
@@ -109,6 +189,15 @@ async function init() {
 
             CREATE INDEX IF NOT EXISTS idx_media_files_chat
                 ON media_files(chat_id, id);
+
+            CREATE INDEX IF NOT EXISTS idx_message_receipts_user
+                ON message_receipts(user_id, message_id);
+
+            CREATE INDEX IF NOT EXISTS idx_message_reactions_message
+                ON message_reactions(message_id);
+
+            CREATE INDEX IF NOT EXISTS idx_message_deletions_user
+                ON message_user_deletions(user_id, message_id);
         `);
 
         console.log("PostgreSQL database initialized");

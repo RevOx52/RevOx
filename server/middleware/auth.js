@@ -6,7 +6,6 @@ require("dotenv").config();
 async function auth(req, res, next) {
     const header = req.headers.authorization;
 
-    // Проверяем наличие заголовка.
     if (!header) {
         return res.status(401).json({
             success: false,
@@ -14,7 +13,6 @@ async function auth(req, res, next) {
         });
     }
 
-    // Строгий формат Bearer.
     const parts = header.trim().split(/\s+/);
 
     if (
@@ -33,16 +31,12 @@ async function auth(req, res, next) {
             throw new Error("JWT_SECRET is not configured");
         }
 
-        // Проверяем подпись и срок действия JWT.
         const decoded = jwt.verify(
             parts[1],
             process.env.JWT_SECRET,
-            {
-                algorithms: ["HS256"]
-            }
+            { algorithms: ["HS256"] }
         );
 
-        // Проверяем содержимое токена.
         if (
             !decoded ||
             typeof decoded.email !== "string" ||
@@ -56,7 +50,6 @@ async function auth(req, res, next) {
 
         await database.init();
 
-        // Ищем пользователя безопасным параметризованным запросом.
         const email = decoded.email.trim().toLowerCase();
 
         const users = await database.query(
@@ -78,24 +71,41 @@ async function auth(req, res, next) {
         const userId = Number(user.id);
 
         if (!Number.isSafeInteger(userId) || userId <= 0) {
-            console.error("Invalid user ID in database");
-
             return res.status(500).json({
                 success: false,
                 message: "Authentication failed"
             });
         }
 
-        // Информация о подтверждённом пользователе.
+        // Проверяем сессию для новых токенов.
+        // Старые токены без sid временно остаются совместимыми.
+        if (decoded.sid) {
+            const sessions = await database.query(
+                `UPDATE user_sessions
+                 SET last_used_at = NOW()
+                 WHERE id = $1
+                   AND user_id = $2
+                   AND revoked_at IS NULL
+                   AND expires_at > NOW()
+                 RETURNING id`,
+                [decoded.sid, userId]
+            );
+
+            if (!sessions.length) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Session revoked or expired"
+                });
+            }
+        }
+
         req.user = {
             ...decoded,
             id: userId,
             email: user.email
         };
 
-        // Передаём управление следующему обработчику.
         return next();
-
     } catch (error) {
         if (error.message === "JWT_SECRET is not configured") {
             console.error("Authentication configuration error");

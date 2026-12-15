@@ -19,6 +19,13 @@ router.get("/", auth, async (req, res) => {
                     SELECT m.text
                     FROM messages m
                     WHERE m.chat_id = c.id
+                      AND m.deleted_at IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM message_user_deletions mud
+                          WHERE mud.message_id = m.id
+                            AND mud.user_id = $1
+                      )
                     ORDER BY m.id DESC
                     LIMIT 1
                 ) AS last_message
@@ -62,7 +69,6 @@ router.post("/create", auth, async (req, res) => {
     }
 
     const db = database.getPool();
-
     let client;
 
     try {
@@ -142,6 +148,106 @@ router.post("/create", auth, async (req, res) => {
         if (client) {
             client.release();
         }
+    }
+});
+
+// Очистка истории только для текущего пользователя.
+router.delete("/:chatId/history", auth, async (req, res) => {
+    const chatId = Number(req.params.chatId);
+    const userId = Number(req.user.id);
+
+    if (!Number.isSafeInteger(chatId) || chatId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid chat ID"
+        });
+    }
+
+    try {
+        const membership = await database.query(
+            `SELECT id
+             FROM chat_members
+             WHERE chat_id = $1 AND user_id = $2
+             LIMIT 1`,
+            [chatId, userId]
+        );
+
+        if (!membership.length) {
+            return res.status(404).json({
+                success: false,
+                message: "Chat not found"
+            });
+        }
+
+        await database.query(
+            `INSERT INTO message_user_deletions (message_id, user_id)
+             SELECT id, $2
+             FROM messages
+             WHERE chat_id = $1
+             ON CONFLICT (message_id, user_id) DO NOTHING`,
+            [chatId, userId]
+        );
+
+        await database.query(
+            `UPDATE chat_members
+             SET last_read = 0
+             WHERE chat_id = $1 AND user_id = $2`,
+            [chatId, userId]
+        );
+
+        return res.json({
+            success: true,
+            message: "Chat history cleared"
+        });
+    } catch (error) {
+        console.error("Clear chat history failed:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not clear chat history"
+        });
+    }
+});
+
+// Удаление чата только у текущего пользователя.
+router.delete("/:chatId", auth, async (req, res) => {
+    const chatId = Number(req.params.chatId);
+    const userId = Number(req.user.id);
+
+    if (!Number.isSafeInteger(chatId) || chatId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid chat ID"
+        });
+    }
+
+    try {
+        const result = await database.query(
+            `DELETE FROM chat_members
+             WHERE chat_id = $1
+               AND user_id = $2
+             RETURNING chat_id`,
+            [chatId, userId]
+        );
+
+        if (!result.length) {
+            return res.status(404).json({
+                success: false,
+                message: "Chat not found"
+            });
+        }
+
+        return res.json({
+            success: true,
+            message: "Chat deleted"
+        });
+    } catch (error) {
+        console.error("Delete chat failed:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not delete chat"
+        });
     }
 });
 

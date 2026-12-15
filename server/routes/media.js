@@ -131,12 +131,22 @@ function parseUpload(req, res, next) {
 // Загрузка фото, видео или голосового сообщения.
 router.post("/send", auth, parseUpload, async (req, res) => {
     const chatId = validId(req.body?.chatId);
+    const replyToMessageId = req.body?.replyToMessageId
+        ? validId(req.body.replyToMessageId)
+        : null;
     const file = req.file;
 
     if (!chatId || !file) {
         return res.status(400).json({
             success: false,
             message: "Valid chatId and file are required"
+        });
+    }
+
+    if (req.body?.replyToMessageId && !replyToMessageId) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid reply message ID"
         });
     }
 
@@ -190,6 +200,28 @@ router.post("/send", auth, parseUpload, async (req, res) => {
         client = await database.getPool().connect();
         await client.query("BEGIN");
 
+        if (replyToMessageId) {
+            const reply = await client.query(
+                `SELECT id
+                 FROM messages
+                 WHERE id = $1
+                   AND chat_id = $2
+                   AND deleted_at IS NULL
+                 LIMIT 1`,
+                [replyToMessageId, chatId]
+            );
+
+            if (!reply.rows.length) {
+                await client.query("ROLLBACK");
+                await fs.promises.unlink(filepath).catch(() => {});
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Reply message not found"
+                });
+            }
+        }
+
         const mediaResult = await client.query(
             `INSERT INTO media_files
                 (chat_id, sender_id, filename, mime_type, size_bytes)
@@ -202,15 +234,32 @@ router.post("/send", auth, parseUpload, async (req, res) => {
 
         const messageResult = await client.query(
             `INSERT INTO messages
-                (chat_id, sender_id, text, "read", type, media_id)
-             VALUES ($1, $2, '', 0, $3, $4)
+                (chat_id, sender_id, text, "read", type, media_id,
+                 reply_to_message_id)
+             VALUES ($1, $2, '', 0, $3, $4, $5)
              RETURNING *`,
-            [chatId, userId, detected.type, mediaId]
+            [
+                chatId,
+                userId,
+                detected.type,
+                mediaId,
+                replyToMessageId
+            ]
+        );
+
+        const message = messageResult.rows[0];
+
+        await client.query(
+            `INSERT INTO message_receipts (message_id, user_id)
+             SELECT $1, user_id
+             FROM chat_members
+             WHERE chat_id = $2
+               AND user_id != $3
+             ON CONFLICT (message_id, user_id) DO NOTHING`,
+            [message.id, chatId, userId]
         );
 
         await client.query("COMMIT");
-
-        const message = messageResult.rows[0];
 
         message.media = {
             id: mediaId,
