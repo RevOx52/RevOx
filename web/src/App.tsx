@@ -110,8 +110,8 @@ function userName(user: User) {
 }
 
 function avatarColor(id: number) {
-  const colors = ["#6551a0", "#477c91", "#8061a9", "#956a58", "#527b68"];
-  return colors[Math.abs(id) % colors.length];
+  const shades = ["#55585e", "#686b71", "#777a80", "#484b50", "#606369"];
+  return shades[Math.abs(id) % shades.length];
 }
 
 function formatTime(value?: string) {
@@ -1512,11 +1512,6 @@ export default function App() {
     return (
       <main className="auth-page">
         <div className="auth-card">
-          <div className="auth-brand">
-            <div className="brand-icon">R</div>
-            <span>RevOx</span>
-            <span className="brand-version">BETA</span>
-          </div>
 
           <div className="auth-symbol">
             {authStep === "email" ? <Mail /> :
@@ -1625,17 +1620,12 @@ export default function App() {
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileChatOpen ? "mobile-hidden" : ""}`}>
-        <div className="brand">
-          <div className="brand-icon">R</div>
-          <span>RevOx</span>
-          <span className="brand-version">BETA</span>
-        </div>
 
         <div className="sidebar-heading">
           <div>
             <h1>{tab === "chats" ? "Сообщения" :
               tab === "contacts" ? "Контакты" :
-                tab === "profile" ? "Профиль" : "Настройки"}</h1>
+                tab === "calls" ? "Звонки" : "Настройки"}</h1>
             <p>{tab === "chats" ? `${chats.length} диалогов` : "Ваше пространство"}</p>
           </div>
           {tab === "chats" && (
@@ -1735,6 +1725,16 @@ export default function App() {
                   <strong>Пользователи не найдены</strong>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {tab === "calls" && (
+          <div className="calls-panel">
+            <div className="calls-empty">
+              <Phone size={28} />
+              <strong>История звонков</strong>
+              <p>Здесь будут отображаться входящие, исходящие и пропущенные вызовы.</p>
             </div>
           </div>
         )}
@@ -1890,6 +1890,25 @@ export default function App() {
         )}
 
 
+
+        <nav className="side-nav" aria-label="Основная навигация">
+          <button className={tab === "chats" ? "nav-item selected" : "nav-item"}
+            onClick={() => { setTab("chats"); setMobileChatOpen(false); }}>
+            <MessageCircle size={19} /><span>Сообщения</span>
+          </button>
+          <button className={tab === "contacts" ? "nav-item selected" : "nav-item"}
+            onClick={() => { setTab("contacts"); setMobileChatOpen(false); }}>
+            <Users size={19} /><span>Контакты</span>
+          </button>
+          <button className={tab === "calls" ? "nav-item selected" : "nav-item"}
+            onClick={() => { setTab("calls"); setMobileChatOpen(false); }}>
+            <Phone size={19} /><span>Звонки</span>
+          </button>
+          <button className={tab === "settings" ? "nav-item selected" : "nav-item"}
+            onClick={() => { setTab("settings"); setMobileChatOpen(false); }}>
+            <Settings size={19} /><span>Настройки</span>
+          </button>
+        </nav>
 
         <div className="account">
           <div className="avatar account-avatar">
@@ -2174,32 +2193,7 @@ export default function App() {
           </>
         ) : (
           <div className="welcome-screen">
-            <div className="welcome-logo">R</div>
-            <h2>Добро пожаловать в RevOx</h2>
-            <p>Выберите чат или найдите пользователя, чтобы начать общение.</p>
-            <nav className="home-nav">
-              {[
-                { id: "chats", label: "Сообщения", icon: MessageCircle, hint: "Ваши диалоги" },
-                { id: "contacts", label: "Контакты", icon: Users, hint: "Найти людей" },
-                { id: "settings", label: "Настройки", icon: Settings, hint: "Аккаунт и приложение" }
-              ].map(item => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    className={tab === item.id ? "home-nav-item selected" : "home-nav-item"}
-                    onClick={() => {
-                      setTab(item.id);
-                      setMobileChatOpen(false);
-                    }}
-                  >
-                    <span className="home-nav-icon"><Icon size={22} /></span>
-                    <strong>{item.label}</strong>
-                    <small>{item.hint}</small>
-                  </button>
-                );
-              })}
-            </nav>
+            <p>Выберите чат, чтобы начать общение.</p>
             <button className="small-button" onClick={() => {
               setTab("contacts");
               setMobileChatOpen(false);
