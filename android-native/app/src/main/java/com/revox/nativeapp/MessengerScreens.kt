@@ -2,6 +2,7 @@ package com.revox.nativeapp
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
@@ -290,14 +291,17 @@ fun ChatListScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                onOpenChat(
-                                    chat.optInt("id"),
-                                    title,
-                                    chat.optInt("other_user_id")
-                                )
-                            }
-                            .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
+                            .combinedClickable(
+                                onClick = {
+                                    onOpenChat(
+                                        chat.optInt("id"),
+                                        title,
+                                        chat.optInt("other_user_id")
+                                    )
+                                },
+                                onLongClick = { menuExpanded = true }
+                            )
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
@@ -397,24 +401,7 @@ fun ChatListScreen(
                                     }
                                 }
 
-                                Box {
-                                    TextButton(
-                                        onClick = { menuExpanded = true },
-                                        enabled = !pinning,
-                                        contentPadding = PaddingValues(
-                                            start = 5.dp,
-                                            end = 0.dp,
-                                            top = 0.dp,
-                                            bottom = 0.dp
-                                        )
-                                    ) {
-                                        Text(
-                                            "⋮",
-                                            color = RevOxColors.Muted,
-                                            fontSize = 19.sp
-                                        )
-                                    }
-
+                                Box(Modifier.size(1.dp)) {
                                     DropdownMenu(
                                         expanded = menuExpanded,
                                         onDismissRequest = { menuExpanded = false },
