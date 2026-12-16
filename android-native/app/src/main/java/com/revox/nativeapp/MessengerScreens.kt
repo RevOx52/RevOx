@@ -95,7 +95,6 @@ fun ChatListScreen(
 
     fun refresh() {
         scope.launch {
-            loading = true
             try {
                 chats = NativeApi.loadChats(token).toObjects()
                 error = ""
@@ -109,85 +108,70 @@ fun ChatListScreen(
 
     LaunchedEffect(token) { refresh() }
 
-    val filtered = chats.filter { chat ->
-        val name = listOf(
-            chat.optString("first_name"),
-            chat.optString("last_name"),
-            chat.optString("username"),
-            chat.optString("last_message")
-        ).joinToString(" ")
+    val filtered = chats
+        .filter { chat ->
+            val name = listOf(
+                chat.optString("first_name"),
+                chat.optString("last_name"),
+                chat.optString("username"),
+                chat.optString("last_message")
+            ).joinToString(" ")
 
-        val matchesQuery = name.contains(query.trim(), ignoreCase = true)
-        val unread = chat.optInt("unread_count") > 0
-        matchesQuery && (filter == "Все" || unread)
-    }
+            val matchesQuery = name.contains(query.trim(), ignoreCase = true)
+            val unread = chat.optInt("unread_count") > 0
+            matchesQuery && (filter == "Все" || unread)
+        }
+        .sortedByDescending { it.optBoolean("is_pinned") }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(RevOxColors.Background)
             .statusBarsPadding()
-            .padding(horizontal = 18.dp)
-            .padding(top = 18.dp, bottom = 108.dp)
     ) {
+        // Верхняя панель
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Сообщения",
-                    color = RevOxColors.Primary,
-                    fontSize = 29.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "${chats.size} диалогов",
-                    color = RevOxColors.Secondary,
-                    fontSize = 12.sp
-                )
+            Text(
+                "RevOx",
+                color = RevOxColors.Primary,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+
+            TextButton(onClick = { refresh() }) {
+                Text("↻", color = RevOxColors.Secondary, fontSize = 23.sp)
             }
 
-            Surface(
-                onClick = { refresh() },
-                shape = CircleShape,
-                color = RevOxColors.Surface
-            ) {
-                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Text("↻", color = RevOxColors.Accent, fontSize = 25.sp)
-                }
-            }
-
-            Spacer(Modifier.width(9.dp))
-
-            Surface(
-                onClick = onNewChat,
-                shape = CircleShape,
-                color = RevOxColors.Accent
-            ) {
-                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Text("+", color = RevOxColors.Background, fontSize = 27.sp)
-                }
+            TextButton(onClick = onNewChat) {
+                Text("+", color = RevOxColors.Accent, fontSize = 29.sp)
             }
         }
 
-        Spacer(Modifier.height(22.dp))
-
+        // Поиск в компактном стиле
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             placeholder = {
-                Text("Поиск", color = RevOxColors.Muted)
+                Text("Поиск", color = RevOxColors.Muted, fontSize = 14.sp)
             },
             leadingIcon = {
-                Text("⌕", color = RevOxColors.Secondary, fontSize = 24.sp)
+                Text("⌕", color = RevOxColors.Secondary, fontSize = 23.sp)
             },
             singleLine = true,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = RevOxColors.Accent,
-                unfocusedBorderColor = RevOxColors.Border,
+                focusedBorderColor = RevOxColors.AccentSoft,
+                unfocusedBorderColor = Color.Transparent,
                 focusedTextColor = RevOxColors.Primary,
                 unfocusedTextColor = RevOxColors.Primary,
                 cursorColor = RevOxColors.Accent,
@@ -196,33 +180,40 @@ fun ChatListScreen(
             )
         )
 
-        Spacer(Modifier.height(15.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        // Фильтры
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             listOf("Все", "Непрочитанные").forEach { item ->
                 FilterChip(
                     selected = filter == item,
                     onClick = { filter = item },
-                    label = {
-                        Text(item, fontSize = 12.sp)
-                    },
-                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(item, fontSize = 12.sp) },
+                    shape = RoundedCornerShape(20.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RevOxColors.SurfaceElevated,
+                        selectedContainerColor = RevOxColors.Accent.copy(alpha = 0.16f),
                         selectedLabelColor = RevOxColors.Accent,
                         labelColor = RevOxColors.Secondary
                     ),
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = filter == item,
-                        borderColor = RevOxColors.Border,
-                        selectedBorderColor = RevOxColors.AccentSoft
+                        borderColor = Color.Transparent,
+                        selectedBorderColor = Color.Transparent
                     )
                 )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(
+            color = RevOxColors.Border,
+            thickness = 0.7.dp
+        )
 
         when {
             loading -> Box(
@@ -257,9 +248,9 @@ fun ChatListScreen(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(7.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        if (query.isNotBlank()) "Попробуй изменить запрос"
+                        if (query.isNotBlank()) "Измени поисковый запрос"
                         else "Начни новый разговор",
                         color = RevOxColors.Secondary,
                         fontSize = 12.sp
@@ -268,8 +259,8 @@ fun ChatListScreen(
             }
 
             else -> LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 110.dp)
             ) {
                 items(filtered, key = { it.optInt("id") }) { chat ->
                     val title = listOf(
@@ -287,6 +278,7 @@ fun ChatListScreen(
                         chat.optString("last_message_time")
                             .ifBlank { chat.optString("time") }
                     )
+
                     var menuExpanded by remember(chat.optInt("id")) {
                         mutableStateOf(false)
                     }
@@ -294,10 +286,10 @@ fun ChatListScreen(
                         mutableStateOf(false)
                     }
 
+                    // Плоская строка диалога на всю ширину
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(19.dp))
                             .clickable {
                                 onOpenChat(
                                     chat.optInt("id"),
@@ -305,16 +297,17 @@ fun ChatListScreen(
                                     chat.optInt("other_user_id")
                                 )
                             }
-                            .padding(horizontal = 7.dp, vertical = 11.dp),
+                            .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
                             Avatar(title)
+
                             if (online) {
                                 Box(
                                     Modifier
                                         .align(Alignment.BottomEnd)
-                                        .size(12.dp)
+                                        .size(13.dp)
                                         .background(
                                             RevOxColors.Online,
                                             CircleShape
@@ -328,12 +321,12 @@ fun ChatListScreen(
                             }
                         }
 
-                        Spacer(Modifier.width(13.dp))
+                        Spacer(Modifier.width(12.dp))
 
                         Column(
                             Modifier
                                 .weight(1f)
-                                .padding(end = 8.dp)
+                                .padding(vertical = 2.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically
@@ -341,101 +334,129 @@ fun ChatListScreen(
                                 Text(
                                     title,
                                     color = RevOxColors.Primary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                    fontWeight = if (unread > 0) FontWeight.Bold
+                                    else FontWeight.SemiBold,
                                     maxLines = 1,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    modifier = Modifier.weight(1f)
                                 )
+
                                 if (pinned) {
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("⌖", color = RevOxColors.Accent, fontSize = 13.sp)
+                                    Text(
+                                        "⌖",
+                                        color = RevOxColors.Muted,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(start = 5.dp)
+                                    )
                                 }
+
+                                Text(
+                                    time,
+                                    color = if (unread > 0) RevOxColors.Accent
+                                    else RevOxColors.Muted,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(start = 7.dp)
+                                )
                             }
 
                             Spacer(Modifier.height(5.dp))
 
-                            Text(
-                                preview,
-                                color = if (unread > 0) RevOxColors.Primary
-                                else RevOxColors.Secondary,
-                                fontSize = 12.sp,
-                                maxLines = 1
-                            )
-                        }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    preview,
+                                    color = if (unread > 0) RevOxColors.Primary
+                                    else RevOxColors.Secondary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
 
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Box {
-                                TextButton(
-                                    onClick = { menuExpanded = true },
-                                    contentPadding = PaddingValues(4.dp),
-                                    enabled = !pinning
-                                ) {
-                                    Text("⋮", color = RevOxColors.Secondary,
-                                        fontSize = 21.sp)
+                                if (unread > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        Modifier
+                                            .defaultMinSize(
+                                                minWidth = 21.dp,
+                                                minHeight = 21.dp
+                                            )
+                                            .background(
+                                                RevOxColors.Accent,
+                                                CircleShape
+                                            )
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (unread > 99) "99+" else unread.toString(),
+                                            color = RevOxColors.Background,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
 
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                    containerColor = RevOxColors.SurfaceElevated
-                                ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (pinned) "Открепить" else "Закрепить",
-                                                color = RevOxColors.Primary
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            scope.launch {
-                                                pinning = true
-                                                try {
-                                                    NativeApi.setChatPinned(
-                                                        token,
-                                                        chat.optInt("id"),
-                                                        !pinned
-                                                    )
-                                                    chats = NativeApi.loadChats(token).toObjects()
-                                                } catch (e: Exception) {
-                                                    error = e.message ?: "Не удалось изменить закрепление"
-                                                } finally {
-                                                    pinning = false
+                                Box {
+                                    TextButton(
+                                        onClick = { menuExpanded = true },
+                                        enabled = !pinning,
+                                        contentPadding = PaddingValues(
+                                            start = 5.dp,
+                                            end = 0.dp,
+                                            top = 0.dp,
+                                            bottom = 0.dp
+                                        )
+                                    ) {
+                                        Text(
+                                            "⋮",
+                                            color = RevOxColors.Muted,
+                                            fontSize = 19.sp
+                                        )
+                                    }
+
+                                    DropdownMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false },
+                                        containerColor = RevOxColors.SurfaceElevated
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    if (pinned) "Открепить" else "Закрепить",
+                                                    color = RevOxColors.Primary
+                                                )
+                                            },
+                                            onClick = {
+                                                menuExpanded = false
+                                                scope.launch {
+                                                    pinning = true
+                                                    val oldChats = chats
+                                                    chats = chats.map { item ->
+                                                        if (item.optInt("id") == chat.optInt("id")) {
+                                                            JSONObject(item.toString()).put(
+                                                                "is_pinned",
+                                                                !pinned
+                                                            )
+                                                        } else item
+                                                    }
+                                                    try {
+                                                        NativeApi.setChatPinned(
+                                                            token,
+                                                            chat.optInt("id"),
+                                                            !pinned
+                                                        )
+                                                    } catch (e: Exception) {
+                                                        chats = oldChats
+                                                        error = e.message
+                                                            ?: "Не удалось изменить закрепление"
+                                                    } finally {
+                                                        pinning = false
+                                                    }
                                                 }
                                             }
-                                        }
-                                    )
-                                }
-                            }
-
-                            if (time.isNotBlank()) {
-                                Text(
-                                    time,
-                                    color = RevOxColors.Muted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                            if (unread > 0) {
-                                Spacer(Modifier.height(6.dp))
-                                Box(
-                                    Modifier
-                                        .defaultMinSize(minWidth = 19.dp, minHeight = 19.dp)
-                                        .background(
-                                            RevOxColors.Accent,
-                                            CircleShape
                                         )
-                                        .padding(horizontal = 5.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        if (unread > 99) "99+" else unread.toString(),
-                                        color = RevOxColors.Background,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -444,7 +465,7 @@ fun ChatListScreen(
                     HorizontalDivider(
                         color = RevOxColors.Border,
                         thickness = 0.6.dp,
-                        modifier = Modifier.padding(start = 65.dp)
+                        modifier = Modifier.padding(start = 76.dp)
                     )
                 }
             }
