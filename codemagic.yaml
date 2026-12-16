@@ -8,6 +8,12 @@ workflows:
         PACKAGE_NAME: "com.revox.nativeapp"
 
     scripts:
+      - name: Show automatic app version
+        script: |
+          echo "Build number: $CM_BUILD_NUMBER"
+          echo "Version name: 1.0.$CM_BUILD_NUMBER"
+          echo "Version code: $((1000 + CM_BUILD_NUMBER))"
+
       - name: Build native Android APK
         script: |
           gradle --version

@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val codemagicBuildNumber =
+    System.getenv("CM_BUILD_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.revox.nativeapp"
     compileSdk = 35
@@ -12,8 +15,9 @@ android {
         applicationId = "com.revox.nativeapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+
+        versionCode = 1000 + codemagicBuildNumber
+        versionName = "1.0.$codemagicBuildNumber"
     }
 
     buildFeatures {
