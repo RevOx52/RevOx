@@ -1,12 +1,9 @@
 package com.revox.nativeapp
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -26,7 +23,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -60,6 +56,27 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RevOxApp() {
     var page by remember { mutableStateOf(Page.AUTH) }
+    val backStack = remember { mutableStateListOf<Page>() }
+
+    fun navigateTo(destination: Page) {
+        if (page != destination) {
+            backStack.add(page)
+            page = destination
+        }
+    }
+
+    fun selectTab(destination: Page) {
+        backStack.clear()
+        page = destination
+    }
+
+    fun goBack() {
+        page = if (backStack.isNotEmpty()) {
+            backStack.removeAt(backStack.lastIndex)
+        } else {
+            Page.CHATS
+        }
+    }
     var authMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var authStage by remember { mutableStateOf(AuthStage.EMAIL) }
@@ -76,48 +93,27 @@ private fun RevOxApp() {
     var animations by remember { mutableStateOf(true) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var isAuthenticating by remember { mutableStateOf(false) }
     var activeChatId by remember { mutableIntStateOf(0) }
     var activeChatTitle by remember { mutableStateOf("") }
     var activeChatUserId by remember { mutableIntStateOf(0) }
 
-
-    val callPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val cameraGranted = permissions[Manifest.permission.CAMERA] == true
-        val microphoneGranted = permissions[Manifest.permission.RECORD_AUDIO] == true
-
-        authMessage = if (cameraGranted && microphoneGranted) {
-            "Камера и микрофон разрешены. Можно подключать звонки."
-        } else {
-            "Для звонков нужны разрешения камеры и микрофона. Проверь настройки приложения."
-        }
-    }
-
-    val requestCallPermissions = {
-        val cameraGranted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val microphoneGranted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (cameraGranted && microphoneGranted) {
-            authMessage = "Камера и микрофон уже разрешены."
-        } else {
-            callPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.RECORD_AUDIO
-                )
-            )
-        }
-    }
-
-
     val isMain = page != Page.AUTH
+
+    LaunchedEffect(authMessage, isMain) {
+        if (isMain && authMessage.isNotBlank()) {
+            snackbarHostState.showSnackbar(
+                message = authMessage,
+                duration = SnackbarDuration.Short
+            )
+            authMessage = ""
+        }
+    }
+
+    BackHandler(enabled = isMain) {
+        goBack()
+    }
 
     Box(
         modifier = Modifier
@@ -263,19 +259,19 @@ private fun RevOxApp() {
                         activeChatId = id
                         activeChatTitle = title
                         activeChatUserId = userId
-                        page = Page.CHAT
+                        navigateTo(Page.CHAT)
                     },
-                    onNewChat = { page = Page.CONTACTS }
+                    onNewChat = { navigateTo(Page.CONTACTS) }
                 )
 
                 Page.CONTACTS -> ContactsSearchScreen(
                     token = NativeApi.token(context),
-                    onBack = { page = Page.CHATS },
+                    onBack = { goBack() },
                     onOpenChat = { id, title, userId ->
                         activeChatId = id
                         activeChatTitle = title
                         activeChatUserId = userId
-                        page = Page.CHAT
+                        navigateTo(Page.CHAT)
                     }
                 )
 
@@ -284,32 +280,20 @@ private fun RevOxApp() {
                     chatId = activeChatId,
                     title = activeChatTitle,
                     currentUserId = NativeApi.userId(context),
-                    onBack = { page = Page.CHATS }
+                    onBack = { goBack() }
                 )
 
-                Page.CALLS -> MainContent(
-                    title = "Звонки",
-                    subtitle = "Голосовые и видеозвонки",
-                    search = "",
-                    onSearch = {},
-                    action = "＋",
-                    onAction = { page = Page.CONTACTS },
-                    emptyTitle = "История звонков пуста",
-                    emptyText = "Здесь будут отображаться входящие, исходящие и пропущенные звонки.",
-                    extra = {
-                        ActionRow("Проверить доступ к камере и микрофону", "☎") {
-                            requestCallPermissions()
-                        }
-                    }
+                Page.CALLS -> CallsScreen(
+                    onNewCall = { navigateTo(Page.CONTACTS) }
                 )
 
                 Page.PROFILE -> ProfileScreen(
-                    onSettings = { page = Page.SETTINGS },
+                    onSettings = { navigateTo(Page.SETTINGS) },
                     onEdit = { authMessage = "Редактирование профиля подключим к API" }
                 )
 
                 Page.SESSIONS -> SessionsScreen(
-                    onBack = { page = Page.SETTINGS }
+                    onBack = { goBack() }
                 )
 
                 Page.SETTINGS -> SettingsScreen(
@@ -319,9 +303,9 @@ private fun RevOxApp() {
                     onSounds = { sounds = it },
                     animations = animations,
                     onAnimations = { animations = it },
-                    onBack = { page = Page.PROFILE },
+                    onBack = { goBack() },
                     onSessions = {
-                        page = Page.SESSIONS
+                        navigateTo(Page.SESSIONS)
                     },
                     onPrivacy = {
                         authMessage = "Настройки конфиденциальности добавим отдельно"
@@ -333,7 +317,7 @@ private fun RevOxApp() {
         if (isMain && page != Page.SETTINGS && page != Page.SESSIONS && page != Page.CHAT) {
             BottomNavigation(
                 selected = page,
-                onSelect = { page = it },
+                onSelect = { selectTab(it) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -341,23 +325,19 @@ private fun RevOxApp() {
             )
         }
 
-        if (authMessage.isNotBlank() && isMain) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 42.dp, start = 20.dp, end = 20.dp),
-                color = RevOxColors.SurfaceElevated,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, RevOxColors.Border)
-            ) {
-                Text(
-                    authMessage,
-                    color = RevOxColors.Primary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(14.dp)
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    bottom = if (
+                        page == Page.CHAT ||
+                        page == Page.SETTINGS ||
+                        page == Page.SESSIONS
+                    ) 24.dp else 100.dp
                 )
-            }
-        }
+                .padding(horizontal = 20.dp)
+        )
     }
 }
 

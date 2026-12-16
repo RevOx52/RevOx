@@ -12,13 +12,14 @@ router.get("/", auth, async (req, res) => {
         const sessions = await database.query(
             `SELECT id, device_name, user_agent,
                     ip_address, created_at, last_used_at,
-                    expires_at
+                    expires_at,
+                    (id = $2::uuid) AS is_current
              FROM user_sessions
              WHERE user_id = $1
                AND revoked_at IS NULL
                AND expires_at > NOW()
              ORDER BY last_used_at DESC`,
-            [req.user.id]
+            [req.user.id, req.user.sid || null]
         );
 
         return res.json({
@@ -31,6 +32,41 @@ router.get("/", auth, async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "Could not load sessions"
+        });
+    }
+});
+
+// Завершение всех остальных сессий, сохраняя текущую.
+router.delete("/others", auth, async (req, res) => {
+    try {
+        if (!req.user.sid) {
+            return res.status(409).json({
+                success: false,
+                message: "Current session cannot be identified. Sign in again."
+            });
+        }
+
+        const revoked = await database.query(
+            `UPDATE user_sessions
+             SET revoked_at = NOW()
+             WHERE user_id = $1
+               AND id <> $2::uuid
+               AND revoked_at IS NULL
+               AND expires_at > NOW()
+             RETURNING id`,
+            [req.user.id, req.user.sid]
+        );
+
+        return res.json({
+            success: true,
+            revokedCount: revoked.length
+        });
+    } catch (error) {
+        console.error("Other sessions revoke error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not revoke other sessions"
         });
     }
 });

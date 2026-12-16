@@ -28,7 +28,8 @@ private data class DeviceSession(
     val ip: String,
     val device: String,
     val appVersion: String,
-    val osVersion: String
+    val osVersion: String,
+    val isCurrent: Boolean
 )
 
 private suspend fun sessionRequest(
@@ -78,7 +79,8 @@ private fun parseSession(json: JSONObject): DeviceSession {
         device = match?.groupValues?.get(3)?.trim()
             ?: deviceRaw.ifBlank { "Неизвестное устройство" },
         appVersion = match?.groupValues?.get(1) ?: "—",
-        osVersion = match?.groupValues?.get(2)?.let { "Android $it" } ?: "—"
+        osVersion = match?.groupValues?.get(2)?.let { "Android $it" } ?: "—",
+        isCurrent = json.optBoolean("is_current")
     )
 }
 
@@ -94,6 +96,8 @@ fun SessionsScreen(onBack: () -> Unit) {
     var sessions by remember { mutableStateOf<List<DeviceSession>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var showRevokeOthersDialog by remember { mutableStateOf(false) }
+    var revokingOthers by remember { mutableStateOf(false) }
 
     fun loadSessions() {
         scope.launch {
@@ -148,6 +152,21 @@ fun SessionsScreen(onBack: () -> Unit) {
             fontSize = 13.sp
         )
 
+        if (sessions.any { !it.isCurrent } && !loading && error.isBlank()) {
+            OutlinedButton(
+                onClick = { showRevokeOthersDialog = true },
+                enabled = !revokingOthers,
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, RevOxColors.Error)
+            ) {
+                Text(
+                    "Завершить все другие сеансы",
+                    color = RevOxColors.Error
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
         Spacer(Modifier.height(22.dp))
 
         if (loading) {
@@ -186,6 +205,24 @@ fun SessionsScreen(onBack: () -> Unit) {
                         fontSize = 16.sp
                     )
 
+                    if (session.isCurrent) {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            color = RevOxColors.Accent.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                "Это устройство · текущий сеанс",
+                                color = RevOxColors.Accent,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = 10.dp,
+                                    vertical = 7.dp
+                                )
+                            )
+                        }
+                    }
+
                     Spacer(Modifier.height(14.dp))
 
                     SessionInfo("IP-адрес", session.ip)
@@ -194,26 +231,28 @@ fun SessionsScreen(onBack: () -> Unit) {
 
                     Spacer(Modifier.height(14.dp))
 
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    sessionRequest(
-                                        "/api/sessions/${session.id}",
-                                        token,
-                                        "DELETE"
-                                    )
-                                    sessions = sessions.filterNot {
-                                        it.id == session.id
+                    if (!session.isCurrent) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        sessionRequest(
+                                            "/api/sessions/${session.id}",
+                                            token,
+                                            "DELETE"
+                                        )
+                                        sessions = sessions.filterNot {
+                                            it.id == session.id
+                                        }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Не удалось завершить сессию"
                                     }
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Не удалось завершить сессию"
                                 }
-                            }
-                        },
-                        border = BorderStroke(1.dp, RevOxColors.Error)
-                    ) {
-                        Text("Завершить сессию", color = RevOxColors.Error)
+                            },
+                            border = BorderStroke(1.dp, RevOxColors.Error)
+                        ) {
+                            Text("Завершить сеанс", color = RevOxColors.Error)
+                        }
                     }
                 }
             }
@@ -223,6 +262,57 @@ fun SessionsScreen(onBack: () -> Unit) {
 
         TextButton(onClick = { loadSessions() }) {
             Text("Обновить список", color = RevOxColors.Accent)
+        }
+
+        if (showRevokeOthersDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!revokingOthers) showRevokeOthersDialog = false
+                },
+                title = {
+                    Text("Завершить другие сеансы?")
+                },
+                text = {
+                    Text("На остальных устройствах потребуется войти в RevOx заново. Текущий телефон останется подключён.")
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !revokingOthers,
+                        onClick = {
+                            scope.launch {
+                                revokingOthers = true
+                                try {
+                                    sessionRequest(
+                                        "/api/sessions/others",
+                                        token,
+                                        "DELETE"
+                                    )
+                                    sessions = sessions.filter { it.isCurrent }
+                                    showRevokeOthersDialog = false
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Не удалось завершить сеансы"
+                                    showRevokeOthersDialog = false
+                                } finally {
+                                    revokingOthers = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            if (revokingOthers) "Завершаем..." else "Завершить",
+                            color = RevOxColors.Error
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !revokingOthers,
+                        onClick = { showRevokeOthersDialog = false }
+                    ) {
+                        Text("Отмена")
+                    }
+                }
+            )
         }
     }
 }
