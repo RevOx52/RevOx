@@ -25,10 +25,60 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import io.socket.emitter.Emitter
 
 private fun JSONArray.toObjects(): List<JSONObject> =
     (0 until length()).mapNotNull { optJSONObject(it) }
+
+
+private fun formatChatTime(raw: String): String {
+    if (raw.isBlank()) return ""
+
+    val patterns = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ssXXX"
+    )
+
+    val date = patterns.firstNotNullOfOrNull { pattern ->
+        try {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+            }.parse(raw)
+        } catch (_: Exception) {
+            null
+        }
+    } ?: return raw
+
+    val now = Calendar.getInstance()
+    val message = Calendar.getInstance().apply {
+        time = date
+    }
+
+    val sameDay = now.get(Calendar.YEAR) == message.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == message.get(Calendar.DAY_OF_YEAR)
+
+    if (sameDay) {
+        return SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
+    }
+
+    val yesterday = now.clone() as Calendar
+    yesterday.add(Calendar.DAY_OF_YEAR, -1)
+
+    val wasYesterday =
+        yesterday.get(Calendar.YEAR) == message.get(Calendar.YEAR) &&
+        yesterday.get(Calendar.DAY_OF_YEAR) == message.get(Calendar.DAY_OF_YEAR)
+
+    return if (wasYesterday) {
+        "вчера"
+    } else {
+        SimpleDateFormat("dd.MM.yy", Locale.getDefault()).format(date)
+    }
+}
 
 @Composable
 fun ChatListScreen(
@@ -233,8 +283,10 @@ fun ChatListScreen(
                     val pinned = chat.optBoolean("is_pinned")
                     val preview = chat.optString("last_message")
                         .ifBlank { "Нет сообщений" }
-                    val time = chat.optString("last_message_time")
-                        .ifBlank { chat.optString("time") }
+                    val time = formatChatTime(
+                        chat.optString("last_message_time")
+                            .ifBlank { chat.optString("time") }
+                    )
                     var menuExpanded by remember(chat.optInt("id")) {
                         mutableStateOf(false)
                     }
@@ -347,14 +399,7 @@ fun ChatListScreen(
                                                         chat.optInt("id"),
                                                         !pinned
                                                     )
-                                                    chat.put("is_pinned", !pinned)
-                                                    chats = chats.sortedWith(
-                                                        compareByDescending<JSONObject> {
-                                                            it.optBoolean("is_pinned")
-                                                        }.thenByDescending {
-                                                            it.optInt("id")
-                                                        }
-                                                    )
+                                                    chats = NativeApi.loadChats(token).toObjects()
                                                 } catch (e: Exception) {
                                                     error = e.message ?: "Не удалось изменить закрепление"
                                                 } finally {
