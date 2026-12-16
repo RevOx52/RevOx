@@ -16,6 +16,7 @@ router.get("/", auth, async (req, res) => {
                 u.username,
                 u.avatar,
                 u.last_seen,
+                me.pinned_at AS chat_pinned_at,
                 (
                     SELECT COUNT(*)
                     FROM messages unread
@@ -61,13 +62,24 @@ router.get("/", auth, async (req, res) => {
              JOIN users u
                 ON u.id = other.user_id
              WHERE me.user_id = $1
-             ORDER BY c.id DESC`,
+             ORDER BY me.pinned_at DESC NULLS LAST, c.id DESC`,
             [req.user.id]
         );
 
+        const onlineUsers = global.onlineUsers;
+
+        const enrichedChats = chats.map(chat => ({
+            ...chat,
+            is_online: Boolean(
+                onlineUsers &&
+                onlineUsers.get(Number(chat.other_user_id))?.size > 0
+            ),
+            is_pinned: Boolean(chat.chat_pinned_at)
+        }));
+
         return res.json({
             success: true,
-            chats
+            chats: enrichedChats
         });
     } catch (error) {
         console.error("Load chats error:", error.message);
@@ -75,6 +87,45 @@ router.get("/", auth, async (req, res) => {
         return res.status(500).json({
             success: false
         });
+    }
+});
+
+// Закрепление или открепление чата для текущего пользователя.
+router.post("/:chatId/pin", auth, async (req, res) => {
+    const chatId = Number(req.params.chatId);
+    const userId = Number(req.user.id);
+    const pinned = req.body?.pinned === true;
+
+    if (!Number.isSafeInteger(chatId) || chatId <= 0) {
+        return res.status(400).json({ success: false });
+    }
+
+    try {
+        const result = await database.query(
+            `UPDATE chat_members
+             SET pinned_at = CASE WHEN $3
+                 THEN NOW()
+                 ELSE NULL
+             END
+             WHERE chat_id = $1 AND user_id = $2
+             RETURNING pinned_at`,
+            [chatId, userId, pinned]
+        );
+
+        if (!result.length) {
+            return res.status(404).json({
+                success: false,
+                message: "Chat not found"
+            });
+        }
+
+        return res.json({
+            success: true,
+            pinned: Boolean(result[0].pinned_at)
+        });
+    } catch (error) {
+        console.error("Pin chat failed:", error.message);
+        return res.status(500).json({ success: false });
     }
 });
 

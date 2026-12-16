@@ -59,8 +59,12 @@ async function init() {
                 user_id BIGINT NOT NULL
                     REFERENCES users(id) ON DELETE CASCADE,
                 last_read BIGINT DEFAULT 0,
+                pinned_at TIMESTAMPTZ,
                 UNIQUE(chat_id, user_id)
             );
+
+            ALTER TABLE chat_members
+                ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
 
             CREATE TABLE IF NOT EXISTS media_files (
                 id BIGSERIAL PRIMARY KEY,

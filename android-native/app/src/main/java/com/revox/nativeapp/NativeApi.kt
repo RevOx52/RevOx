@@ -113,6 +113,18 @@ object NativeApi {
         request("/api/chats/create", "POST",
             JSONObject().put("userId", userId), token)
 
+    suspend fun setChatPinned(
+        token: String,
+        chatId: Int,
+        pinned: Boolean
+    ): JSONObject =
+        request(
+            "/api/chats/$chatId/pin",
+            "POST",
+            JSONObject().put("pinned", pinned),
+            token
+        )
+
     suspend fun loadMessages(token: String, chatId: Int): JSONArray =
         request("/api/messages/$chatId", authToken = token)
             .optJSONArray("messages") ?: JSONArray()
