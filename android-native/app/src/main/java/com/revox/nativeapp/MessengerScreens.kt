@@ -235,6 +235,12 @@ fun ChatListScreen(
                         .ifBlank { "Нет сообщений" }
                     val time = chat.optString("last_message_time")
                         .ifBlank { chat.optString("time") }
+                    var menuExpanded by remember(chat.optInt("id")) {
+                        mutableStateOf(false)
+                    }
+                    var pinning by remember(chat.optInt("id")) {
+                        mutableStateOf(false)
+                    }
 
                     Row(
                         Modifier
@@ -309,6 +315,57 @@ fun ChatListScreen(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.Center
                         ) {
+                            Box {
+                                TextButton(
+                                    onClick = { menuExpanded = true },
+                                    contentPadding = PaddingValues(4.dp),
+                                    enabled = !pinning
+                                ) {
+                                    Text("⋮", color = RevOxColors.Secondary,
+                                        fontSize = 21.sp)
+                                }
+
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    containerColor = RevOxColors.SurfaceElevated
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (pinned) "Открепить" else "Закрепить",
+                                                color = RevOxColors.Primary
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            scope.launch {
+                                                pinning = true
+                                                try {
+                                                    NativeApi.setChatPinned(
+                                                        token,
+                                                        chat.optInt("id"),
+                                                        !pinned
+                                                    )
+                                                    chat.put("is_pinned", !pinned)
+                                                    chats = chats.sortedWith(
+                                                        compareByDescending<JSONObject> {
+                                                            it.optBoolean("is_pinned")
+                                                        }.thenByDescending {
+                                                            it.optInt("id")
+                                                        }
+                                                    )
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "Не удалось изменить закрепление"
+                                                } finally {
+                                                    pinning = false
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
                             if (time.isNotBlank()) {
                                 Text(
                                     time,
