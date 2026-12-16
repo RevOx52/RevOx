@@ -1,8 +1,12 @@
 package com.revox.nativeapp
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -21,6 +25,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -62,6 +68,42 @@ private fun RevOxApp() {
     var notifications by remember { mutableStateOf(true) }
     var sounds by remember { mutableStateOf(true) }
     var animations by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val cameraGranted = permissions[Manifest.permission.CAMERA] == true
+        val microphoneGranted = permissions[Manifest.permission.RECORD_AUDIO] == true
+
+        authMessage = if (cameraGranted && microphoneGranted) {
+            "Камера и микрофон разрешены. Можно подключать звонки."
+        } else {
+            "Для звонков нужны разрешения камеры и микрофона. Проверь настройки приложения."
+        }
+    }
+
+    val requestCallPermissions = {
+        val cameraGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val microphoneGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (cameraGranted && microphoneGranted) {
+            authMessage = "Камера и микрофон уже разрешены."
+        } else {
+            callPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.RECORD_AUDIO
+                )
+            )
+        }
+    }
+
 
     val isMain = page != Page.AUTH
 
@@ -135,8 +177,8 @@ private fun RevOxApp() {
                     emptyTitle = "История звонков пуста",
                     emptyText = "Здесь будут отображаться входящие, исходящие и пропущенные звонки.",
                     extra = {
-                        ActionRow("Начать новый звонок", "☎") {
-                            page = Page.CONTACTS
+                        ActionRow("Проверить доступ к камере и микрофону", "☎") {
+                            requestCallPermissions()
                         }
                     }
                 )
