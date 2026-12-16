@@ -1,5 +1,6 @@
 package com.revox.nativeapp
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -81,6 +82,7 @@ private fun formatChatTime(raw: String): String {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatListScreen(
     token: String,
