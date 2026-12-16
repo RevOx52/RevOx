@@ -677,7 +677,7 @@ fun ConversationScreen(
                         Column(
                             Modifier.widthIn(max = 300.dp)
                                 .background(
-                                    if (mine) Color(0xFF393344) else RevOxColors.Surface,
+                                    if (mine) RevOxColors.OutgoingMessage else RevOxColors.IncomingMessage,
                                     RoundedCornerShape(16.dp)
                                 ).padding(horizontal = 13.dp, vertical = 9.dp)
                         ) {

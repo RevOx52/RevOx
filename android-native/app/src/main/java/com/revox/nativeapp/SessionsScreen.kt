@@ -125,18 +125,18 @@ fun SessionsScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF111214))
+            .background(RevOxColors.Background)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(top = 24.dp, bottom = 40.dp)
     ) {
         TextButton(onClick = onBack) {
-            Text("‹  Настройки", color = Color(0xFFB8A0FF))
+            Text("‹  Настройки", color = RevOxColors.Accent)
         }
 
         Text(
             "Устройства и сессии",
-            color = Color(0xFFF3F3F4),
+            color = RevOxColors.Primary,
             fontSize = 25.sp
         )
 
@@ -144,28 +144,28 @@ fun SessionsScreen(onBack: () -> Unit) {
 
         Text(
             "Устройства, на которых выполнен вход в RevOx.",
-            color = Color(0xFF92949A),
+            color = RevOxColors.Secondary,
             fontSize = 13.sp
         )
 
         Spacer(Modifier.height(22.dp))
 
         if (loading) {
-            CircularProgressIndicator(color = Color(0xFFB8A0FF))
+            CircularProgressIndicator(color = RevOxColors.Accent)
         }
 
         if (error.isNotBlank()) {
-            Text(error, color = Color(0xFFE58D91), fontSize = 13.sp)
+            Text(error, color = RevOxColors.Error, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = { loadSessions() }) {
-                Text("Повторить", color = Color(0xFFF3F3F4))
+                Text("Повторить", color = RevOxColors.Primary)
             }
         }
 
         if (!loading && error.isBlank() && sessions.isEmpty()) {
             Text(
                 "Активных сессий не найдено.",
-                color = Color(0xFF92949A),
+                color = RevOxColors.Secondary,
                 fontSize = 14.sp
             )
         }
@@ -175,14 +175,14 @@ fun SessionsScreen(onBack: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                color = Color(0xFF1B1D20),
+                color = RevOxColors.Surface,
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, Color(0x20FFFFFF))
+                border = BorderStroke(1.dp, RevOxColors.Border)
             ) {
                 Column(Modifier.padding(17.dp)) {
                     Text(
                         session.device,
-                        color = Color(0xFFF3F3F4),
+                        color = RevOxColors.Primary,
                         fontSize = 16.sp
                     )
 
@@ -211,9 +211,9 @@ fun SessionsScreen(onBack: () -> Unit) {
                                 }
                             }
                         },
-                        border = BorderStroke(1.dp, Color(0x55E58D91))
+                        border = BorderStroke(1.dp, RevOxColors.Error)
                     ) {
-                        Text("Завершить сессию", color = Color(0xFFE58D91))
+                        Text("Завершить сессию", color = RevOxColors.Error)
                     }
                 }
             }
@@ -222,7 +222,7 @@ fun SessionsScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
 
         TextButton(onClick = { loadSessions() }) {
-            Text("Обновить список", color = Color(0xFFB8A0FF))
+            Text("Обновить список", color = RevOxColors.Accent)
         }
     }
 }
@@ -237,13 +237,13 @@ private fun SessionInfo(label: String, value: String) {
     ) {
         Text(
             label,
-            color = Color(0xFF92949A),
+            color = RevOxColors.Secondary,
             fontSize = 12.sp,
             modifier = Modifier.weight(1f)
         )
         Text(
             value,
-            color = Color(0xFFF3F3F4),
+            color = RevOxColors.Primary,
             fontSize = 12.sp
         )
     }
