@@ -17,6 +17,28 @@ router.get("/", auth, async (req, res) => {
                 u.avatar,
                 u.last_seen,
                 (
+                    SELECT COUNT(*)
+                    FROM messages unread
+                    WHERE unread.chat_id = c.id
+                      AND unread.sender_id != $1
+                      AND unread.id > COALESCE(me.last_read, 0)
+                      AND unread.deleted_at IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM message_user_deletions mud
+                          WHERE mud.message_id = unread.id
+                            AND mud.user_id = $1
+                      )
+                ) AS unread_count,
+                (
+                    SELECT m.created_at
+                    FROM messages m
+                    WHERE m.chat_id = c.id
+                      AND m.deleted_at IS NULL
+                    ORDER BY m.id DESC
+                    LIMIT 1
+                ) AS last_message_time,
+                (
                     SELECT m.text
                     FROM messages m
                     WHERE m.chat_id = c.id
