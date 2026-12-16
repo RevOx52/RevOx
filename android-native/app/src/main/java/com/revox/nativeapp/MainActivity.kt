@@ -62,6 +62,11 @@ private fun RevOxApp() {
     var page by remember { mutableStateOf(Page.AUTH) }
     var authMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
+    var authStage by remember { mutableStateOf(AuthStage.EMAIL) }
+    var verificationCode by remember { mutableStateOf("") }
+    var firstName by remember { mutableStateOf("") }
+    var lastName by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var authMessage by remember { mutableStateOf("") }
@@ -120,51 +125,125 @@ private fun RevOxApp() {
             label = "page_transition"
         ) { target ->
             when (target) {
-                Page.AUTH -> AuthScreen(
+                Page.AUTH -> EmailAuthScreen(
+                    stage = authStage,
                     email = email,
-                    onEmail = { email = it },
-                    password = password,
-                    onPassword = { password = it },
-                    passwordVisible = passwordVisible,
-                    onPasswordVisible = { passwordVisible = !passwordVisible },
-                    register = authMode,
-                    onRegister = { authMode = !authMode },
+                    code = verificationCode,
+                    firstName = firstName,
+                    lastName = lastName,
+                    username = username,
                     message = authMessage,
                     loading = isAuthenticating,
+                    onEmail = { email = it },
+                    onCode = { verificationCode = it },
+                    onFirstName = { firstName = it },
+                    onLastName = { lastName = it },
+                    onUsername = { username = it },
+                    onBack = {
+                        authStage = AuthStage.EMAIL
+                        verificationCode = ""
+                        authMessage = ""
+                    },
                     onSubmit = {
-                        when {
-                            authMode -> {
-                                authMessage = "Регистрация пока подключается. Сейчас доступен вход."
-                            }
-                            !email.contains("@") -> {
-                                authMessage = "Проверь адрес электронной почты"
-                            }
-                            password.length < 8 -> {
-                                authMessage = "Пароль должен содержать минимум 8 символов"
-                            }
-                            isAuthenticating -> Unit
-                            else -> {
-                                isAuthenticating = true
-                                authMessage = ""
-                                scope.launch {
-                                    try {
-                                        val result = NativeApi.login(email, password)
-                                        val token = result.optString("token")
-                                        val user = result.optJSONObject("user")
-                                            ?: throw Exception("Сервер не вернул данные пользователя")
-
-                                        if (token.isBlank()) {
-                                            throw Exception("Сервер не вернул токен авторизации")
+                        if (!isAuthenticating) {
+                            when (authStage) {
+                                AuthStage.EMAIL -> {
+                                    if (!email.trim().matches(
+                                            Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+                                        )
+                                    ) {
+                                        authMessage = "Проверь адрес электронной почты"
+                                    } else {
+                                        isAuthenticating = true
+                                        authMessage = ""
+                                        scope.launch {
+                                            try {
+                                                NativeApi.sendVerificationCode(email)
+                                                authStage = AuthStage.CODE
+                                                authMessage = "Код отправлен. Проверь входящие письма и папку «Спам»."
+                                            } catch (e: Exception) {
+                                                authMessage = e.message ?: "Не удалось отправить код"
+                                            } finally {
+                                                isAuthenticating = false
+                                            }
                                         }
+                                    }
+                                }
 
-                                        NativeApi.saveSession(context, token, user)
-                                        NativeSocket.connect(token)
-                                        password = ""
-                                        page = Page.CHATS
-                                    } catch (e: Exception) {
-                                        authMessage = e.message ?: "Не удалось подключиться к серверу"
-                                    } finally {
-                                        isAuthenticating = false
+                                AuthStage.CODE -> {
+                                    if (verificationCode.length != 6) {
+                                        authMessage = "Введи шестизначный код"
+                                    } else {
+                                        isAuthenticating = true
+                                        authMessage = ""
+                                        scope.launch {
+                                            try {
+                                                val result = NativeApi.verifyCode(
+                                                    email,
+                                                    verificationCode
+                                                )
+
+                                                if (result.optBoolean("exists")) {
+                                                    val token = result.optString("token")
+                                                    val user = result.optJSONObject("user")
+                                                        ?: throw Exception("Сервер не вернул профиль")
+
+                                                    if (token.isBlank()) {
+                                                        throw Exception("Сервер не вернул токен")
+                                                    }
+
+                                                    NativeApi.saveSession(context, token, user)
+                                                    NativeSocket.connect(token)
+                                                    authMessage = ""
+                                                    page = Page.CHATS
+                                                } else if (result.optBoolean("needsRegistration")) {
+                                                    authStage = AuthStage.PROFILE
+                                                    authMessage = "Почта подтверждена"
+                                                } else {
+                                                    throw Exception("Неожиданный ответ сервера")
+                                                }
+                                            } catch (e: Exception) {
+                                                authMessage = e.message ?: "Не удалось проверить код"
+                                            } finally {
+                                                isAuthenticating = false
+                                            }
+                                        }
+                                    }
+                                }
+
+                                AuthStage.PROFILE -> {
+                                    if (firstName.isBlank()) {
+                                        authMessage = "Укажи имя"
+                                    } else {
+                                        isAuthenticating = true
+                                        authMessage = ""
+                                        scope.launch {
+                                            try {
+                                                val result = NativeApi.completeRegistration(
+                                                    email = email,
+                                                    firstName = firstName,
+                                                    lastName = lastName,
+                                                    username = username
+                                                )
+
+                                                val token = result.optString("token")
+                                                val user = result.optJSONObject("user")
+                                                    ?: throw Exception("Сервер не вернул профиль")
+
+                                                if (token.isBlank()) {
+                                                    throw Exception("Сервер не вернул токен")
+                                                }
+
+                                                NativeApi.saveSession(context, token, user)
+                                                NativeSocket.connect(token)
+                                                authMessage = ""
+                                                page = Page.CHATS
+                                            } catch (e: Exception) {
+                                                authMessage = e.message ?: "Не удалось создать аккаунт"
+                                            } finally {
+                                                isAuthenticating = false
+                                            }
+                                        }
                                     }
                                 }
                             }

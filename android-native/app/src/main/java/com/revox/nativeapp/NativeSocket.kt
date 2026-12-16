@@ -3,13 +3,27 @@ package com.revox.nativeapp
 import io.socket.client.IO
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.net.URI
 
-object NativeSocket {
+enum class SocketState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED
+}
 
+object NativeSocket {
     private var socket: Socket? = null
-    private var currentToken: String = ""
+    private var currentToken = ""
+
+    private val mutableState =
+        MutableStateFlow(SocketState.DISCONNECTED)
+
+    val state: StateFlow<SocketState> =
+        mutableState.asStateFlow()
 
     @Synchronized
     fun connect(token: String) {
@@ -32,8 +46,23 @@ object NativeSocket {
         }
 
         currentToken = token
-        socket = IO.socket(URI.create(ServerConfig.BASE_URL), options)
-        socket?.connect()
+        mutableState.value = SocketState.CONNECTING
+
+        socket = IO.socket(
+            URI.create(ServerConfig.BASE_URL),
+            options
+        ).apply {
+            on(Socket.EVENT_CONNECT) {
+                mutableState.value = SocketState.CONNECTED
+            }
+            on(Socket.EVENT_DISCONNECT) {
+                mutableState.value = SocketState.DISCONNECTED
+            }
+            on(Socket.EVENT_CONNECT_ERROR) {
+                mutableState.value = SocketState.DISCONNECTED
+            }
+            connect()
+        }
     }
 
     fun on(event: String, listener: Emitter.Listener) {
@@ -48,9 +77,7 @@ object NativeSocket {
         socket?.emit(event, data)
     }
 
-    fun isConnected(): Boolean {
-        return socket?.connected() == true
-    }
+    fun isConnected(): Boolean = socket?.connected() == true
 
     @Synchronized
     fun disconnect() {
@@ -58,5 +85,6 @@ object NativeSocket {
         socket?.off()
         socket = null
         currentToken = ""
+        mutableState.value = SocketState.DISCONNECTED
     }
 }
