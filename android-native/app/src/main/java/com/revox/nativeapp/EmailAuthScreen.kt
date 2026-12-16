@@ -135,7 +135,7 @@ fun EmailAuthScreen(
                 Spacer(Modifier.height(15.dp))
 
                 AuthField(
-                    label = "Username (необязательно)",
+                    label = "Username (обязательно)",
                     value = username,
                     placeholder = "username",
                     onValueChange = onUsername

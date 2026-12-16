@@ -241,7 +241,7 @@ router.post("/complete-registration", async (req, res) => {
         !firstName ||
         firstName.length > 80 ||
         lastName.length > 80 ||
-        username.length > 40 ||
+        !/^[a-zA-Z0-9_]{3,24}$/.test(username) ||
         avatar.length > 2000 ||
         password.length > 200
     ) {

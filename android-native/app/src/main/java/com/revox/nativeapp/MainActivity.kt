@@ -35,7 +35,7 @@ import com.revox.nativeapp.ui.theme.RevOxColors
 import com.revox.nativeapp.ui.theme.RevOxTheme
 
 private enum class Page {
-    AUTH, CHATS, CONTACTS, CALLS, PROFILE, SETTINGS, SESSIONS
+    AUTH, CHATS, CONTACTS, CHAT, CALLS, PROFILE, SETTINGS, SESSIONS
 }
 
 class MainActivity : ComponentActivity() {
@@ -77,6 +77,10 @@ private fun RevOxApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isAuthenticating by remember { mutableStateOf(false) }
+    var activeChatId by remember { mutableIntStateOf(0) }
+    var activeChatTitle by remember { mutableStateOf("") }
+    var activeChatUserId by remember { mutableIntStateOf(0) }
+
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -214,6 +218,8 @@ private fun RevOxApp() {
                                 AuthStage.PROFILE -> {
                                     if (firstName.isBlank()) {
                                         authMessage = "Укажи имя"
+                                    } else if (!username.matches(Regex("^[a-zA-Z0-9_]{3,24}$"))) {
+                                        authMessage = "Username: 3–24 символа, латиница, цифры и _"
                                     } else {
                                         isAuthenticating = true
                                         authMessage = ""
@@ -251,31 +257,34 @@ private fun RevOxApp() {
                     }
                 )
 
-                Page.CHATS -> MainContent(
-                    title = "Сообщения",
-                    subtitle = "Ваши диалоги",
-                    search = search,
-                    onSearch = { search = it },
-                    action = "＋",
-                    onAction = { authMessage = "Создание чата подключим к серверу" },
-                    emptyTitle = "Пока здесь тихо",
-                    emptyText = "Когда появятся диалоги, они будут отображаться здесь.",
-                    extra = {
-                        ActionRow("Найти пользователей", "⌕") {
-                            page = Page.CONTACTS
-                        }
+                Page.CHATS -> ChatListScreen(
+                    token = NativeApi.token(context),
+                    onOpenChat = { id, title, userId ->
+                        activeChatId = id
+                        activeChatTitle = title
+                        activeChatUserId = userId
+                        page = Page.CHAT
+                    },
+                    onNewChat = { page = Page.CONTACTS }
+                )
+
+                Page.CONTACTS -> ContactsSearchScreen(
+                    token = NativeApi.token(context),
+                    onBack = { page = Page.CHATS },
+                    onOpenChat = { id, title, userId ->
+                        activeChatId = id
+                        activeChatTitle = title
+                        activeChatUserId = userId
+                        page = Page.CHAT
                     }
                 )
 
-                Page.CONTACTS -> MainContent(
-                    title = "Контакты",
-                    subtitle = "Люди в RevOx",
-                    search = search,
-                    onSearch = { search = it },
-                    action = "＋",
-                    onAction = { authMessage = "Поиск контактов подключим к API" },
-                    emptyTitle = "Контактов пока нет",
-                    emptyText = "Найди пользователей RevOx по имени или username."
+                Page.CHAT -> ConversationScreen(
+                    token = NativeApi.token(context),
+                    chatId = activeChatId,
+                    title = activeChatTitle,
+                    currentUserId = NativeApi.userId(context),
+                    onBack = { page = Page.CHATS }
                 )
 
                 Page.CALLS -> MainContent(
@@ -321,7 +330,7 @@ private fun RevOxApp() {
             }
         }
 
-        if (isMain && page != Page.SETTINGS && page != Page.SESSIONS) {
+        if (isMain && page != Page.SETTINGS && page != Page.SESSIONS && page != Page.CHAT) {
             BottomNavigation(
                 selected = page,
                 onSelect = { page = it },
