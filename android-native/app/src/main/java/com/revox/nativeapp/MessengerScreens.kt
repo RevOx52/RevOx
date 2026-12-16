@@ -268,15 +268,42 @@ fun ConversationScreen(
     }
 
     DisposableEffect(chatId) {
-        val listener = Emitter.Listener { args ->
+        val messageListener = Emitter.Listener { args ->
             val message = args.firstOrNull() as? JSONObject
             if (message != null && message.optInt("chat_id") == chatId) {
+                val messageId = message.optInt("id")
                 addMessage(message)
+                if (message.optInt("sender_id") != currentUserId && messageId > 0) {
+                    scope.launch {
+                        try {
+                            NativeApi.markRead(token, chatId, messageId)
+                        } catch (_: Exception) {
+                            // Повторная отметка произойдёт при следующем открытии чата.
+                        }
+                    }
+                }
             }
         }
-        NativeSocket.on("new_message", listener)
+        val readListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            val readerId = data.optInt("userId")
+            val upToMessageId = data.optInt("upToMessageId")
+            if (readerId > 0 && readerId != currentUserId && upToMessageId > 0) {
+                messages = messages.map { message ->
+                    if (message.optInt("sender_id") == currentUserId &&
+                        message.optInt("id") <= upToMessageId
+                    ) {
+                        message.put("is_read", true)
+                    }
+                    message
+                }
+            }
+        }
+        NativeSocket.on("new_message", messageListener)
+        NativeSocket.on("messages_read", readListener)
         onDispose {
             NativeSocket.off("new_message")
+            NativeSocket.off("messages_read")
             NativeSocket.emit("leaveChat", JSONObject().put("chatId", chatId))
         }
     }
@@ -396,6 +423,8 @@ private fun sendCurrentMessage(
             val result = NativeApi.sendMessage(token, chatId, text)
             val message = result.optJSONObject("message")
                 ?: throw Exception("Сервер не вернул сообщение")
+            message.put("is_read", false)
+            message.put("delivered", false)
             onSuccess(message)
         } catch (e: Exception) {
             onError(e.message ?: "Не удалось отправить сообщение")
