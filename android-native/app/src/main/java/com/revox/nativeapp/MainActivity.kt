@@ -28,7 +28,7 @@ import com.revox.nativeapp.ui.theme.RevOxColors
 import com.revox.nativeapp.ui.theme.RevOxTheme
 
 private enum class Page {
-    AUTH, CHATS, CONTACTS, CALLS, PROFILE, SETTINGS
+    AUTH, CHATS, CONTACTS, CALLS, PROFILE, SETTINGS, SESSIONS
 }
 
 class MainActivity : ComponentActivity() {
@@ -146,6 +146,10 @@ private fun RevOxApp() {
                     onEdit = { authMessage = "Редактирование профиля подключим к API" }
                 )
 
+                Page.SESSIONS -> SessionsScreen(
+                    onBack = { page = Page.SETTINGS }
+                )
+
                 Page.SETTINGS -> SettingsScreen(
                     notifications = notifications,
                     onNotifications = { notifications = it },
@@ -155,7 +159,7 @@ private fun RevOxApp() {
                     onAnimations = { animations = it },
                     onBack = { page = Page.PROFILE },
                     onSessions = {
-                        authMessage = "Управление сессиями подключим к серверу"
+                        page = Page.SESSIONS
                     },
                     onPrivacy = {
                         authMessage = "Настройки конфиденциальности добавим отдельно"
@@ -164,7 +168,7 @@ private fun RevOxApp() {
             }
         }
 
-        if (isMain && page != Page.SETTINGS) {
+        if (isMain && page != Page.SETTINGS && page != Page.SESSIONS) {
             BottomNavigation(
                 selected = page,
                 onSelect = { page = it },
@@ -566,7 +570,7 @@ private fun SettingsScreen(
         ActionRow("Безопасность", "⌑", onPrivacy)
 
         Spacer(Modifier.height(25.dp))
-        Text("RevOx Native · 1.0.0", color = RevOxColors.Muted, fontSize = 11.sp)
+        Text("RevOx · 2.5.2", color = RevOxColors.Muted, fontSize = 11.sp)
     }
 }
 
