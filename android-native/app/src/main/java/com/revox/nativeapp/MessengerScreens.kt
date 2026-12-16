@@ -2,6 +2,8 @@ package com.revox.nativeapp
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +38,7 @@ fun ChatListScreen(
 ) {
     var chats by remember { mutableStateOf(emptyList<JSONObject>()) }
     var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("Все") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -56,76 +59,291 @@ fun ChatListScreen(
 
     LaunchedEffect(token) { refresh() }
 
+    val filtered = chats.filter { chat ->
+        val name = listOf(
+            chat.optString("first_name"),
+            chat.optString("last_name"),
+            chat.optString("username"),
+            chat.optString("last_message")
+        ).joinToString(" ")
+
+        val matchesQuery = name.contains(query.trim(), ignoreCase = true)
+        val unread = chat.optInt("unread_count") > 0
+        matchesQuery && (filter == "Все" || unread)
+    }
+
     Column(
-        Modifier.fillMaxSize().background(RevOxColors.Background)
-            .statusBarsPadding().padding(horizontal = 20.dp)
-            .padding(top = 18.dp, bottom = 112.dp)
+        Modifier
+            .fillMaxSize()
+            .background(RevOxColors.Background)
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp)
+            .padding(top = 18.dp, bottom = 108.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
-                Text("Сообщения", color = RevOxColors.Primary,
-                    fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                Text("Ваши диалоги", color = RevOxColors.Secondary, fontSize = 12.sp)
+                Text(
+                    "Сообщения",
+                    color = RevOxColors.Primary,
+                    fontSize = 29.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "${chats.size} диалогов",
+                    color = RevOxColors.Secondary,
+                    fontSize = 12.sp
+                )
             }
-            TextButton(onClick = onNewChat) {
-                Text("+ Новый чат", color = RevOxColors.Accent)
+
+            Surface(
+                onClick = { refresh() },
+                shape = CircleShape,
+                color = RevOxColors.Surface
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Text("↻", color = RevOxColors.Accent, fontSize = 25.sp)
+                }
+            }
+
+            Spacer(Modifier.width(9.dp))
+
+            Surface(
+                onClick = onNewChat,
+                shape = CircleShape,
+                color = RevOxColors.Accent
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Text("+", color = RevOxColors.Background, fontSize = 27.sp)
+                }
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(22.dp))
+
         OutlinedTextField(
-            value = query, onValueChange = { query = it },
+            value = query,
+            onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Поиск по чатам") },
-            singleLine = true, shape = RoundedCornerShape(16.dp)
+            placeholder = {
+                Text("Поиск", color = RevOxColors.Muted)
+            },
+            leadingIcon = {
+                Text("⌕", color = RevOxColors.Secondary, fontSize = 24.sp)
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = RevOxColors.Accent,
+                unfocusedBorderColor = RevOxColors.Border,
+                focusedTextColor = RevOxColors.Primary,
+                unfocusedTextColor = RevOxColors.Primary,
+                cursorColor = RevOxColors.Accent,
+                focusedContainerColor = RevOxColors.Surface,
+                unfocusedContainerColor = RevOxColors.Surface
+            )
         )
+
+        Spacer(Modifier.height(15.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            listOf("Все", "Непрочитанные").forEach { item ->
+                FilterChip(
+                    selected = filter == item,
+                    onClick = { filter = item },
+                    label = {
+                        Text(item, fontSize = 12.sp)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = RevOxColors.SurfaceElevated,
+                        selectedLabelColor = RevOxColors.Accent,
+                        labelColor = RevOxColors.Secondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = filter == item,
+                        borderColor = RevOxColors.Border,
+                        selectedBorderColor = RevOxColors.AccentSoft
+                    )
+                )
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
 
         when {
-            loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            loading -> Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator(color = RevOxColors.Accent)
             }
-            error.isNotBlank() -> Text(error, color = RevOxColors.Error)
-            chats.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                Text("Пока здесь тихо\nНачни новый диалог",
-                    color = RevOxColors.Secondary)
-            }
-            else -> {
-                val filtered = chats.filter {
-                    val name = "${it.optString("first_name")} ${it.optString("last_name")} ${it.optString("username")} ${it.optString("last_message")}"
-                    name.contains(query, ignoreCase = true)
-                }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(filtered, key = { it.optInt("id") }) { chat ->
-                        val title = listOf(
-                            chat.optString("first_name"),
-                            chat.optString("last_name")
-                        ).filter { it.isNotBlank() }.joinToString(" ")
-                            .ifBlank { chat.optString("username", "Пользователь") }
 
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(RevOxColors.Surface, RoundedCornerShape(17.dp))
-                                .clickable {
-                                    onOpenChat(
-                                        chat.optInt("id"),
-                                        title,
-                                        chat.optInt("other_user_id")
-                                    )
-                                }.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+            error.isNotBlank() -> Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(error, color = RevOxColors.Error, fontSize = 13.sp)
+                    TextButton(onClick = { refresh() }) {
+                        Text("Повторить", color = RevOxColors.Accent)
+                    }
+                }
+            }
+
+            filtered.isEmpty() -> Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (query.isNotBlank()) "Ничего не найдено"
+                        else if (filter == "Непрочитанные") "Нет непрочитанных сообщений"
+                        else "Пока нет диалогов",
+                        color = RevOxColors.Primary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        if (query.isNotBlank()) "Попробуй изменить запрос"
+                        else "Начни новый разговор",
+                        color = RevOxColors.Secondary,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            else -> LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(filtered, key = { it.optInt("id") }) { chat ->
+                    val title = listOf(
+                        chat.optString("first_name"),
+                        chat.optString("last_name")
+                    ).filter { it.isNotBlank() }.joinToString(" ")
+                        .ifBlank { chat.optString("username", "Пользователь") }
+
+                    val unread = chat.optInt("unread_count")
+                    val online = chat.optBoolean("is_online")
+                    val pinned = chat.optBoolean("is_pinned")
+                    val preview = chat.optString("last_message")
+                        .ifBlank { "Нет сообщений" }
+                    val time = chat.optString("last_message_time")
+                        .ifBlank { chat.optString("time") }
+
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(19.dp))
+                            .clickable {
+                                onOpenChat(
+                                    chat.optInt("id"),
+                                    title,
+                                    chat.optInt("other_user_id")
+                                )
+                            }
+                            .padding(horizontal = 7.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
                             Avatar(title)
-                            Spacer(Modifier.width(13.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(title, color = RevOxColors.Primary,
-                                    fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text(chat.optString("last_message", "Нет сообщений"),
-                                    color = RevOxColors.Secondary, fontSize = 12.sp,
-                                    maxLines = 1)
+                            if (online) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(12.dp)
+                                        .background(
+                                            RevOxColors.Online,
+                                            CircleShape
+                                        )
+                                        .border(
+                                            2.dp,
+                                            RevOxColors.Background,
+                                            CircleShape
+                                        )
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.width(13.dp))
+
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    title,
+                                    color = RevOxColors.Primary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (pinned) {
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("⌖", color = RevOxColors.Accent, fontSize = 13.sp)
+                                }
+                            }
+
+                            Spacer(Modifier.height(5.dp))
+
+                            Text(
+                                preview,
+                                color = if (unread > 0) RevOxColors.Primary
+                                else RevOxColors.Secondary,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            if (time.isNotBlank()) {
+                                Text(
+                                    time,
+                                    color = RevOxColors.Muted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                            if (unread > 0) {
+                                Spacer(Modifier.height(6.dp))
+                                Box(
+                                    Modifier
+                                        .defaultMinSize(minWidth = 19.dp, minHeight = 19.dp)
+                                        .background(
+                                            RevOxColors.Accent,
+                                            CircleShape
+                                        )
+                                        .padding(horizontal = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (unread > 99) "99+" else unread.toString(),
+                                        color = RevOxColors.Background,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
+
+                    HorizontalDivider(
+                        color = RevOxColors.Border,
+                        thickness = 0.6.dp,
+                        modifier = Modifier.padding(start = 65.dp)
+                    )
                 }
             }
         }
