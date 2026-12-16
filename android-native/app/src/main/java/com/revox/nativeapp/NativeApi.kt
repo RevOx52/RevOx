@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.io.OutputStreamWriter
+import java.io.DataOutputStream
+import java.io.File
 import java.net.URLEncoder
 
 object NativeApi {
@@ -122,4 +124,58 @@ object NativeApi {
     suspend fun markRead(token: String, chatId: Int, messageId: Int) =
         request("/api/messages/$chatId/read", "POST",
             JSONObject().put("upToMessageId", messageId), token)
+
+    suspend fun sendVoice(token: String, chatId: Int, file: File): JSONObject =
+        withContext(Dispatchers.IO) {
+            val boundary = "RevOx-${System.currentTimeMillis()}"
+            val connection = URL("$BASE/api/media/send")
+                .openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 30000
+                connection.readTimeout = 60000
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer $token")
+                connection.setRequestProperty(
+                    "Content-Type", "multipart/form-data; boundary=$boundary"
+                )
+
+                DataOutputStream(connection.outputStream).use { out ->
+                    out.writeBytes("--$boundary\r\n")
+                    out.writeBytes(
+                        "Content-Disposition: form-data; name=\"chatId\"\r\n\r\n"
+                    )
+                    out.writeBytes("$chatId\r\n")
+
+                    out.writeBytes("--$boundary\r\n")
+                    out.writeBytes(
+                        "Content-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\n"
+                    )
+                    out.writeBytes("Content-Type: audio/mp4\r\n\r\n")
+                    file.inputStream().use { input -> input.copyTo(out) }
+                    out.writeBytes("\r\n--$boundary--\r\n")
+                    out.flush()
+                }
+
+                val code = connection.responseCode
+                val stream = if (code in 200..299) {
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val json = JSONObject(response.ifBlank { "{}" })
+                if (code !in 200..299 || !json.optBoolean("success", false)) {
+                    throw Exception(
+                        json.optString("message").ifBlank {
+                            "Ошибка отправки голосового ($code)"
+                        }
+                    )
+                }
+                json
+            } finally {
+                connection.disconnect()
+            }
+        }
+
 }

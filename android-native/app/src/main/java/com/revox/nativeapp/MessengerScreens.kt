@@ -351,10 +351,18 @@ fun ConversationScreen(
                                     RoundedCornerShape(16.dp)
                                 ).padding(horizontal = 13.dp, vertical = 9.dp)
                         ) {
-                            Text(
-                                message.optString("text", ""),
-                                color = RevOxColors.Primary, fontSize = 14.sp
-                            )
+                            val media = message.optJSONObject("media")
+                            if (message.optString("type") == "audio" && media != null) {
+                                VoiceMessageBubble(
+                                    token = token,
+                                    mediaUrl = media.optString("url")
+                                )
+                            } else {
+                                Text(
+                                    message.optString("text", ""),
+                                    color = RevOxColors.Primary, fontSize = 14.sp
+                                )
+                            }
                             if (mine) {
                                 Text(
                                     if (message.optBoolean("is_read")) "✓✓" else "✓",
@@ -369,42 +377,12 @@ fun ConversationScreen(
             }
         }
 
-        Row(
-            Modifier.fillMaxWidth().imePadding().padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Сообщение...") },
-                shape = RoundedCornerShape(18.dp),
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    sendCurrentMessage(
-                        scope, token, chatId, draft,
-                        { addMessage(it); draft = "" },
-                        { error = it }
-                    )
-                })
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    sendCurrentMessage(
-                        scope, token, chatId, draft,
-                        { addMessage(it); draft = "" },
-                        { error = it }
-                    )
-                },
-                enabled = draft.isNotBlank(),
-                shape = CircleShape,
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.size(48.dp)
-            ) {
-                Text("↑", fontSize = 22.sp)
-            }
-        }
+        VoiceComposer(
+            token = token,
+            chatId = chatId,
+            onVoiceSent = { addMessage(it) },
+            onError = { error = it }
+        )
     }
 }
 
