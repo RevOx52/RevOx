@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +70,8 @@ private fun RevOxApp() {
     var sounds by remember { mutableStateOf(true) }
     var animations by remember { mutableStateOf(true) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isAuthenticating by remember { mutableStateOf(false) }
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -127,16 +130,45 @@ private fun RevOxApp() {
                     register = authMode,
                     onRegister = { authMode = !authMode },
                     message = authMessage,
+                    loading = isAuthenticating,
                     onSubmit = {
-                        authMessage = when {
-                            !email.contains("@") -> "Проверь адрес электронной почты"
-                            password.length < 8 -> "Пароль должен содержать минимум 8 символов"
-                            else -> "Подключение авторизации к серверу — следующий этап"
+                        when {
+                            authMode -> {
+                                authMessage = "Регистрация пока подключается. Сейчас доступен вход."
+                            }
+                            !email.contains("@") -> {
+                                authMessage = "Проверь адрес электронной почты"
+                            }
+                            password.length < 8 -> {
+                                authMessage = "Пароль должен содержать минимум 8 символов"
+                            }
+                            isAuthenticating -> Unit
+                            else -> {
+                                isAuthenticating = true
+                                authMessage = ""
+                                scope.launch {
+                                    try {
+                                        val result = NativeApi.login(email, password)
+                                        val token = result.optString("token")
+                                        val user = result.optJSONObject("user")
+                                            ?: throw Exception("Сервер не вернул данные пользователя")
+
+                                        if (token.isBlank()) {
+                                            throw Exception("Сервер не вернул токен авторизации")
+                                        }
+
+                                        NativeApi.saveSession(context, token, user)
+                                        NativeSocket.connect(token)
+                                        password = ""
+                                        page = Page.CHATS
+                                    } catch (e: Exception) {
+                                        authMessage = e.message ?: "Не удалось подключиться к серверу"
+                                    } finally {
+                                        isAuthenticating = false
+                                    }
+                                }
+                            }
                         }
-                    },
-                    onPreview = {
-                        authMessage = ""
-                        page = Page.CHATS
                     }
                 )
 
@@ -253,7 +285,7 @@ private fun AuthScreen(
     onRegister: () -> Unit,
     message: String,
     onSubmit: () -> Unit,
-    onPreview: () -> Unit
+    loading: Boolean
 ) {
     Column(
         modifier = Modifier
@@ -343,6 +375,7 @@ private fun AuthScreen(
 
         Button(
             onClick = onSubmit,
+            enabled = !loading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp),
@@ -353,7 +386,7 @@ private fun AuthScreen(
             )
         ) {
             Text(
-                if (register) "Продолжить регистрацию" else "Войти",
+                if (loading) "Входим..." else if (register) "Продолжить регистрацию" else "Войти",
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -372,17 +405,6 @@ private fun AuthScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-
-        OutlinedButton(
-            onClick = onPreview,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, RevOxColors.Border)
-        ) {
-            Text("Предпросмотр интерфейса", color = RevOxColors.Primary)
-        }
 
         Spacer(Modifier.height(24.dp))
 

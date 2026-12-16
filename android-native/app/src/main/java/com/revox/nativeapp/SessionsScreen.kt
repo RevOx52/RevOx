@@ -21,7 +21,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val SESSION_API = "https://revox-yuyn.onrender.com"
+private const val SESSION_API = ServerConfig.BASE_URL
 
 private data class DeviceSession(
     val id: String,

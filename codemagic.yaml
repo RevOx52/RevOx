@@ -11,9 +11,8 @@ workflows:
     scripts:
       - name: Build native Android APK
         script: |
-          cd android-native
           gradle --version
-          gradle assembleDebug
+          gradle :android-native:app:assembleDebug
 
     artifacts:
       - android-native/app/build/outputs/apk/debug/*.apk
