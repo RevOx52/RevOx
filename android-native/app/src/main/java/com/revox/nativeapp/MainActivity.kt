@@ -1,5 +1,7 @@
 package com.revox.nativeapp
 
+import android.content.Context
+
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -56,15 +58,35 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            RevOxTheme {
-                RevOxApp()
+            val uiPreferences = remember {
+                getSharedPreferences("revox_ui", MODE_PRIVATE)
+            }
+            var themeMode by remember {
+                mutableStateOf(
+                    uiPreferences.getString("theme_mode", "system") ?: "system"
+                )
+            }
+
+            RevOxTheme(themeMode = themeMode) {
+                RevOxApp(
+                    themeMode = themeMode,
+                    onThemeModeChange = { mode ->
+                        themeMode = mode
+                        uiPreferences.edit()
+                            .putString("theme_mode", mode)
+                            .apply()
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RevOxApp() {
+private fun RevOxApp(
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit
+) {
     var page by remember { mutableStateOf(Page.AUTH) }
     val backStack = remember { mutableStateListOf<Page>() }
 
@@ -98,10 +120,19 @@ private fun RevOxApp() {
     var passwordVisible by remember { mutableStateOf(false) }
     var authMessage by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
-    var notifications by remember { mutableStateOf(true) }
-    var sounds by remember { mutableStateOf(true) }
-    var animations by remember { mutableStateOf(true) }
     val context = LocalContext.current
+    val uiPreferences = remember(context) {
+        context.getSharedPreferences("revox_ui", Context.MODE_PRIVATE)
+    }
+    var notifications by remember {
+        mutableStateOf(uiPreferences.getBoolean("notifications", true))
+    }
+    var sounds by remember {
+        mutableStateOf(uiPreferences.getBoolean("sounds", true))
+    }
+    var animations by remember {
+        mutableStateOf(uiPreferences.getBoolean("animations", true))
+    }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var isAuthenticating by remember { mutableStateOf(false) }
@@ -449,17 +480,26 @@ private fun RevOxApp() {
 
                 Page.SETTINGS -> SettingsScreen(
                     notifications = notifications,
-                    onNotifications = { notifications = it },
-                    sounds = sounds,
-                    onSounds = { sounds = it },
-                    animations = animations,
-                    onAnimations = { animations = it },
-                    onBack = { goBack() },
-                    onSessions = {
-                        navigateTo(Page.SESSIONS)
+                    onNotifications = {
+                        notifications = it
+                        uiPreferences.edit().putBoolean("notifications", it).apply()
                     },
+                    sounds = sounds,
+                    onSounds = {
+                        sounds = it
+                        uiPreferences.edit().putBoolean("sounds", it).apply()
+                    },
+                    animations = animations,
+                    onAnimations = {
+                        animations = it
+                        uiPreferences.edit().putBoolean("animations", it).apply()
+                    },
+                    themeMode = themeMode,
+                    onThemeMode = onThemeModeChange,
+                    onBack = { goBack() },
+                    onSessions = { navigateTo(Page.SESSIONS) },
                     onPrivacy = {
-                        authMessage = "Настройки конфиденциальности добавим отдельно"
+                        authMessage = "Раздел конфиденциальности будет добавлен отдельно"
                     }
                 )
             }
@@ -882,6 +922,8 @@ private fun SettingsScreen(
     onSounds: (Boolean) -> Unit,
     animations: Boolean,
     onAnimations: (Boolean) -> Unit,
+    themeMode: String,
+    onThemeMode: (String) -> Unit,
     onBack: () -> Unit,
     onSessions: () -> Unit,
     onPrivacy: () -> Unit
@@ -892,14 +934,79 @@ private fun SettingsScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 20.dp, bottom = 30.dp)
+            .padding(top = 16.dp, bottom = 36.dp)
     ) {
         TextButton(onClick = onBack) {
             Text("‹  Назад", color = RevOxColors.Accent)
         }
 
-        Text("Настройки", color = RevOxColors.Primary, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(25.dp))
+        Text(
+            "Настройки",
+            color = RevOxColors.Primary,
+            fontSize = 29.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "Управление приложением RevOx",
+            color = RevOxColors.Secondary,
+            fontSize = 13.sp
+        )
+
+        Spacer(Modifier.height(28.dp))
+
+        Text("ОФОРМЛЕНИЕ", color = RevOxColors.Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = RevOxColors.Surface,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, RevOxColors.Border)
+        ) {
+            Column(Modifier.padding(15.dp)) {
+                Text(
+                    "Тема приложения",
+                    color = RevOxColors.Primary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Можно использовать оформление устройства или выбрать вручную.",
+                    color = RevOxColors.Secondary,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(10.dp))
+
+                listOf(
+                    "system" to "Как в системе",
+                    "light" to "Светлая",
+                    "dark" to "Тёмная"
+                ).forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onThemeMode(value) }
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = themeMode == value,
+                            onClick = { onThemeMode(value) }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            label,
+                            color = RevOxColors.Primary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
 
         Text("УВЕДОМЛЕНИЯ", color = RevOxColors.Muted, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
@@ -907,21 +1014,52 @@ private fun SettingsScreen(
         SettingSwitch("Звуки", sounds, onSounds)
 
         Spacer(Modifier.height(24.dp))
-        Text("ВНЕШНИЙ ВИД", color = RevOxColors.Muted, fontSize = 11.sp)
+
+        Text("ПОВЕДЕНИЕ ПРИЛОЖЕНИЯ", color = RevOxColors.Muted, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
         SettingSwitch("Плавные анимации", animations, onAnimations)
+
         Spacer(Modifier.height(24.dp))
 
         Text("АККАУНТ И БЕЗОПАСНОСТЬ", color = RevOxColors.Muted, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
-        ActionRow("Устройства и сессии", "▣", onSessions)
-        Spacer(Modifier.height(10.dp))
+        ActionRow("Устройства и сеансы", "▣", onSessions)
+        Spacer(Modifier.height(8.dp))
         ActionRow("Конфиденциальность", "◇", onPrivacy)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         ActionRow("Безопасность", "⌑", onPrivacy)
 
-        Spacer(Modifier.height(25.dp))
-        Text("RevOx · 2.5.2", color = RevOxColors.Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(24.dp))
+
+        Text("О ПРИЛОЖЕНИИ", color = RevOxColors.Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = RevOxColors.Surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, RevOxColors.Border)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "RevOx Native",
+                    color = RevOxColors.Primary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Версия 1.0.21",
+                    color = RevOxColors.Secondary,
+                    fontSize = 13.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Независимый мессенджер RevOx",
+                    color = RevOxColors.Muted,
+                    fontSize = 12.sp
+                )
+            }
+        }
     }
 }
 
