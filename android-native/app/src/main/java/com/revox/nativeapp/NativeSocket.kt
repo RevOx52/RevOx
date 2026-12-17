@@ -73,6 +73,10 @@ object NativeSocket {
         socket?.off(event)
     }
 
+    fun off(event: String, listener: Emitter.Listener) {
+        socket?.off(event, listener)
+    }
+
     fun emit(event: String, data: JSONObject) {
         socket?.emit(event, data)
     }

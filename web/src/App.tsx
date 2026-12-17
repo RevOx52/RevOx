@@ -1210,6 +1210,7 @@ export default function App() {
       chatId: number;
       callId: string;
       fromUserId: number;
+      fromUserName?: string;
       video: boolean;
     }) => {
       if (callRef.current) {
@@ -1227,7 +1228,8 @@ export default function App() {
         callId: payload.callId,
         chatId: payload.chatId,
         peerUserId: payload.fromUserId,
-        peerName: chat ? chatName(chat) : "Собеседник",
+        peerName: payload.fromUserName?.trim()
+          || (chat ? chatName(chat) : "Неизвестный пользователь"),
         video: payload.video,
         direction: "incoming",
         status: "incoming"

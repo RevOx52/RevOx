@@ -11,6 +11,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.PeopleAlt
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -29,6 +34,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.revox.nativeapp.ui.theme.RevOxColors
 import com.revox.nativeapp.ui.theme.RevOxTheme
+import org.json.JSONObject
+import io.socket.emitter.Emitter
 
 private enum class Page {
     AUTH, CHATS, CONTACTS, CHAT, CALLS, PROFILE, SETTINGS, SESSIONS
@@ -98,6 +105,36 @@ private fun RevOxApp() {
     var activeChatId by remember { mutableIntStateOf(0) }
     var activeChatTitle by remember { mutableStateOf("") }
     var activeChatUserId by remember { mutableIntStateOf(0) }
+    var incomingCall by remember { mutableStateOf<JSONObject?>(null) }
+
+    DisposableEffect(Unit) {
+        val incomingListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            incomingCall = JSONObject(data.toString())
+        }
+        val endedListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (incomingCall?.optString("callId") == data.optString("callId")) {
+                incomingCall = null
+            }
+        }
+        val rejectedListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (incomingCall?.optString("callId") == data.optString("callId")) {
+                incomingCall = null
+            }
+        }
+
+        NativeSocket.on("call:incoming", incomingListener)
+        NativeSocket.on("call:ended", endedListener)
+        NativeSocket.on("call:rejected", rejectedListener)
+
+        onDispose {
+            NativeSocket.off("call:incoming", incomingListener)
+            NativeSocket.off("call:ended", endedListener)
+            NativeSocket.off("call:rejected", rejectedListener)
+        }
+    }
 
     val isMain = page != Page.AUTH
 
@@ -322,6 +359,77 @@ private fun RevOxApp() {
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp)
+            )
+        }
+
+        incomingCall?.let { call ->
+            val callerName = call.optString("fromUserName")
+                .ifBlank { "Неизвестный пользователь" }
+            val chatId = call.optInt("chatId")
+            val callerId = call.optInt("fromUserId")
+            val callId = call.optString("callId")
+            val isVideo = call.optBoolean("video")
+
+            AlertDialog(
+                onDismissRequest = {
+                    NativeSocket.emit(
+                        "call:reject",
+                        JSONObject().put("chatId", chatId)
+                            .put("targetUserId", callerId)
+                            .put("callId", callId)
+                    )
+                    incomingCall = null
+                },
+                title = {
+                    Text(
+                        if (isVideo) "Видеозвонок" else "Аудиозвонок",
+                        color = RevOxColors.Primary
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            "Входящий звонок от $callerName",
+                            color = RevOxColors.Primary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (isVideo) "Вас приглашают к видеозвонку"
+                            else "Вас приглашают к аудиозвонку",
+                            color = RevOxColors.Secondary
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        NativeCallManager.acceptIncoming(
+                            context = context,
+                            token = NativeApi.token(context),
+                            chatId = chatId,
+                            peerUserId = callerId,
+                            peerName = callerName,
+                            callId = callId,
+                            video = isVideo
+                        )
+                        incomingCall = null
+                    }) {
+                        Text("Принять", color = RevOxColors.Accent)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        NativeSocket.emit(
+                            "call:reject",
+                            JSONObject().put("chatId", chatId)
+                                .put("targetUserId", callerId)
+                                .put("callId", callId)
+                        )
+                        incomingCall = null
+                    }) {
+                        Text("Отклонить", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                containerColor = RevOxColors.Surface
             )
         }
 
@@ -737,10 +845,10 @@ private fun BottomNavigation(
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
-        Triple(Page.CHATS, "▤", "Чаты"),
-        Triple(Page.CONTACTS, "♙", "Контакты"),
-        Triple(Page.CALLS, "☎", "Звонки"),
-        Triple(Page.PROFILE, "●", "Профиль")
+        Triple(Page.CHATS, Icons.Filled.Chat, "Чаты"),
+        Triple(Page.CONTACTS, Icons.Filled.PeopleAlt, "Контакты"),
+        Triple(Page.CALLS, Icons.Filled.Call, "Звонки"),
+        Triple(Page.PROFILE, Icons.Filled.Person, "Профиль")
     )
 
     Surface(
@@ -762,6 +870,7 @@ private fun BottomNavigation(
         ) {
             items.forEach { (page, icon, label) ->
                 val active = selected == page
+
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -775,24 +884,29 @@ private fun BottomNavigation(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        icon,
-                        color = if (active) RevOxColors.Accent else RevOxColors.Secondary,
-                        fontSize = 19.sp
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (active) RevOxColors.Accent
+                        else RevOxColors.Secondary,
+                        modifier = Modifier.size(22.dp)
                     )
+
                     Spacer(Modifier.height(3.dp))
+
                     Text(
                         label,
-                        color = if (active) RevOxColors.Accent else RevOxColors.Secondary,
+                        color = if (active) RevOxColors.Accent
+                        else RevOxColors.Secondary,
                         fontSize = 9.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        fontWeight = if (active) FontWeight.SemiBold
+                        else FontWeight.Normal
                     )
                 }
             }
         }
     }
 }
-
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = RevOxColors.Accent,

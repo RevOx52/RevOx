@@ -137,6 +137,10 @@ object NativeApi {
         request("/api/messages/$chatId/read", "POST",
             JSONObject().put("upToMessageId", messageId), token)
 
+    suspend fun loadIceServers(token: String): JSONArray =
+        request("/api/calls/ice-servers", authToken = token)
+            .optJSONArray("iceServers") ?: JSONArray()
+
     suspend fun sendVoice(token: String, chatId: Int, file: File): JSONObject =
         withContext(Dispatchers.IO) {
             val boundary = "RevOx-${System.currentTimeMillis()}"

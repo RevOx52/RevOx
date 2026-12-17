@@ -438,10 +438,23 @@ function initSocket(server) {
                     });
                 }
 
+                const callerRows = await database.query(
+                    "SELECT first_name, last_name, username FROM users WHERE id = $1 LIMIT 1",
+                    [userId]
+                );
+                const caller = callerRows[0] || {};
+                const fromUserName = [
+                    caller.first_name,
+                    caller.last_name
+                ].filter(Boolean).join(" ").trim()
+                    || caller.username
+                    || "Неизвестный пользователь";
+
                 io.to(userRoom(targetUserId)).emit("call:incoming", {
                     chatId,
                     callId,
                     fromUserId: userId,
+                    fromUserName,
                     video: data.video === true
                 });
             } catch (error) {
