@@ -82,6 +82,12 @@ object NativeApi {
         }
     }
 
+    suspend fun googleSignIn(idToken: String, nonce: String) =
+        request("/api/auth/google", "POST",
+            JSONObject()
+                .put("idToken", idToken)
+                .put("nonce", nonce))
+
     suspend fun sendVerificationCode(email: String) =
         request("/api/auth/register", "POST",
             JSONObject().put("email", email.trim()))

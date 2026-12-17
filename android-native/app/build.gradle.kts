@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val googleWebClientId = System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
+
 val codemagicBuildNumber =
     System.getenv("CM_BUILD_NUMBER")?.toIntOrNull() ?: 1
 
@@ -18,11 +20,14 @@ android {
 
         versionCode = 1000 + codemagicBuildNumber
         versionName = "1.0.$codemagicBuildNumber"
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
+
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -35,6 +40,9 @@ android {
 }
 
 dependencies {
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")

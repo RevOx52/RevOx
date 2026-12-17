@@ -1,6 +1,7 @@
 package com.revox.nativeapp
 
 import android.content.Context
+import android.app.Activity
 
 import android.Manifest
 import android.os.Bundle
@@ -319,6 +320,40 @@ private fun RevOxApp(
                     onFirstName = { firstName = it },
                     onLastName = { lastName = it },
                     onUsername = { username = it },
+                    onGoogleSignIn = {
+                        if (!isAuthenticating) {
+                            isAuthenticating = true
+                            authMessage = ""
+
+                            scope.launch {
+                                try {
+                                    val google = GoogleSignInManager.signIn(context)
+                                    val result = NativeApi.googleSignIn(
+                                        idToken = google.idToken,
+                                        nonce = google.nonce
+                                    )
+
+                                    val token = result.optString("token")
+                                    val user = result.optJSONObject("user")
+                                        ?: throw Exception("Сервер не вернул профиль")
+
+                                    if (token.isBlank()) {
+                                        throw Exception("Сервер не вернул токен")
+                                    }
+
+                                    NativeApi.saveSession(context, token, user)
+                                    NativeSocket.connect(token)
+                                    authMessage = ""
+                                    page = Page.CHATS
+                                } catch (e: Exception) {
+                                    authMessage = e.message
+                                        ?: "Не удалось войти через Google"
+                                } finally {
+                                    isAuthenticating = false
+                                }
+                            }
+                        }
+                    },
                     onBack = {
                         authStage = AuthStage.EMAIL
                         verificationCode = ""

@@ -39,6 +39,7 @@ fun EmailAuthScreen(
     onLastName: (String) -> Unit,
     onUsername: (String) -> Unit,
     onSubmit: () -> Unit,
+    onGoogleSignIn: () -> Unit,
     onBack: () -> Unit
 ) {
     Column(
@@ -176,6 +177,35 @@ fun EmailAuthScreen(
                 },
                 fontWeight = FontWeight.SemiBold
             )
+        }
+
+        if (stage == AuthStage.EMAIL) {
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                "или",
+                modifier = Modifier.fillMaxWidth(),
+                color = RevOxColors.Muted,
+                fontSize = 12.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = onGoogleSignIn,
+                enabled = !loading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(
+                    "Продолжить с Google",
+                    color = RevOxColors.Primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
         if (stage != AuthStage.EMAIL) {

@@ -16,6 +16,7 @@ jobs:
 
     env:
       CM_BUILD_NUMBER: ${{ github.run_number }}
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
 
     steps:
       - name: Checkout repository

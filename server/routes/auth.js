@@ -1,11 +1,14 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const { OAuth2Client } = require("google-auth-library");
 const { randomInt, randomUUID } = require("crypto");
 require("dotenv").config();
 
 const sendCode = require("../mail");
 const database = require("../database");
+
+const googleClient = new OAuth2Client();
 
 const router = express.Router();
 
@@ -72,7 +75,7 @@ async function createAuthSession(req, user) {
 async function findUser(email) {
     const users = await database.query(
         `SELECT id, email, username, first_name,
-                last_name, avatar, password
+                last_name, avatar, password, google_sub
          FROM users
          WHERE email = $1
          LIMIT 1`,
@@ -81,6 +84,173 @@ async function findUser(email) {
 
     return users[0] || null;
 }
+
+
+router.post("/google", async (req, res) => {
+    const idToken = typeof req.body?.idToken === "string"
+        ? req.body.idToken : "";
+    const nonce = typeof req.body?.nonce === "string"
+        ? req.body.nonce : "";
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+
+    if (!idToken || !nonce) {
+        return res.status(400).json({
+            success: false,
+            message: "Google credential is missing"
+        });
+    }
+
+    if (!clientId) {
+        return res.status(503).json({
+            success: false,
+            message: "Google sign-in is not configured on the server"
+        });
+    }
+
+    try {
+        await database.init();
+
+        const ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: clientId
+        });
+
+        const payload = ticket.getPayload();
+
+        if (
+            !payload ||
+            !payload.sub ||
+            !payload.email ||
+            payload.email_verified !== true ||
+            payload.nonce !== nonce
+        ) {
+            return res.status(401).json({
+                success: false,
+                message: "Google account verification failed"
+            });
+        }
+
+        const email = normalizeEmail(payload.email);
+        const googleSub = String(payload.sub);
+
+        if (!validEmail(email)) {
+            return res.status(401).json({
+                success: false,
+                message: "Google did not provide a verified email"
+            });
+        }
+
+        const linkedRows = await database.query(
+            `SELECT id, email, username, first_name, last_name,
+                    avatar, password, google_sub
+             FROM users
+             WHERE google_sub = $1
+             LIMIT 1`,
+            [googleSub]
+        );
+
+        const linkedUser = linkedRows[0] || null;
+        const emailUser = await findUser(email);
+
+        if (
+            linkedUser &&
+            emailUser &&
+            String(linkedUser.id) !== String(emailUser.id)
+        ) {
+            return res.status(409).json({
+                success: false,
+                message: "This Google account conflicts with another RevOx account"
+            });
+        }
+
+        let user = linkedUser || emailUser;
+
+        if (user && user.google_sub && user.google_sub !== googleSub) {
+            return res.status(409).json({
+                success: false,
+                message: "This email is already linked to another Google account"
+            });
+        }
+
+        const fullName = String(payload.name || "").trim();
+        const firstName = String(
+            payload.given_name ||
+            fullName.split(/\s+/)[0] ||
+            email.split("@")[0]
+        ).slice(0, 80);
+
+        const lastName = String(
+            payload.family_name ||
+            fullName.split(/\s+/).slice(1).join(" ")
+        ).slice(0, 80);
+
+        const avatar = String(payload.picture || "").slice(0, 2000);
+
+        if (user) {
+            await database.query(
+                `UPDATE users
+                 SET email = $1,
+                     google_sub = $2,
+                     first_name = COALESCE(NULLIF(first_name, ''), $3),
+                     last_name = COALESCE(NULLIF(last_name, ''), $4),
+                     avatar = COALESCE(NULLIF(avatar, ''), $5)
+                 WHERE id = $6`,
+                [email, googleSub, firstName, lastName, avatar, user.id]
+            );
+
+            const refreshed = await database.query(
+                `SELECT id, email, username, first_name,
+                        last_name, avatar, password, google_sub
+                 FROM users
+                 WHERE id = $1
+                 LIMIT 1`,
+                [user.id]
+            );
+
+            user = refreshed[0];
+        } else {
+            const username =
+                `g_${googleSub.slice(-10)}_${randomInt(1000, 10000)}`;
+
+            const created = await database.query(
+                `INSERT INTO users (
+                    email, username, first_name, last_name,
+                    avatar, password, google_sub
+                 )
+                 VALUES ($1, $2, $3, $4, $5, NULL, $6)
+                 RETURNING id, email, username, first_name,
+                           last_name, avatar, password, google_sub`,
+                [email, username, firstName, lastName, avatar, googleSub]
+            );
+
+            user = created[0];
+        }
+
+        const session = await createAuthSession(req, user);
+
+        return res.json({
+            success: true,
+            token: session.token,
+            user: publicUser(user)
+        });
+    } catch (error) {
+        console.error("Google sign-in error:", error.message);
+
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "This account is already registered. Try again."
+            });
+        }
+
+        return res.status(error.code ? 500 : 401).json({
+            success: false,
+            message: error.code
+                ? "Google sign-in is temporarily unavailable"
+                : "Google account verification failed"
+        });
+    }
+});
 
 router.post("/check", async (req, res) => {
     const email = normalizeEmail(req.body?.email);
