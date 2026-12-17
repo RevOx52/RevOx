@@ -1,8 +1,11 @@
 package com.revox.nativeapp
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
@@ -106,6 +109,115 @@ private fun RevOxApp() {
     var activeChatTitle by remember { mutableStateOf("") }
     var activeChatUserId by remember { mutableIntStateOf(0) }
     var incomingCall by remember { mutableStateOf<JSONObject?>(null) }
+    var pendingIncomingCall by remember { mutableStateOf<JSONObject?>(null) }
+    var pendingOutgoingCall by remember { mutableStateOf<JSONObject?>(null) }
+    val incomingPermissionScope = rememberCoroutineScope()
+
+    val incomingPermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+            pendingIncomingCall?.let { pending ->
+                pendingIncomingCall = null
+
+                val chatId = pending.optInt("chatId")
+                val callerId = pending.optInt("fromUserId")
+                val callerName = pending.optString("fromUserName")
+                    .ifBlank { "Неизвестный пользователь" }
+                val callId = pending.optString("callId")
+                val video = pending.optBoolean("video")
+
+                val audioGranted =
+                    permissions[Manifest.permission.RECORD_AUDIO] == true
+                val cameraGranted =
+                    !video || permissions[Manifest.permission.CAMERA] == true
+
+                if (audioGranted && cameraGranted) {
+                    NativeCallManager.acceptIncoming(
+                        context = context,
+                        token = NativeApi.token(context),
+                        chatId = chatId,
+                        peerUserId = callerId,
+                        peerName = callerName,
+                        callId = callId,
+                        video = video
+                    )
+                } else {
+                    NativeSocket.emit(
+                        "call:reject",
+                        JSONObject()
+                            .put("chatId", chatId)
+                            .put("targetUserId", callerId)
+                            .put("callId", callId)
+                    )
+                    incomingPermissionScope.launch {
+                        snackbarHostState.showSnackbar(
+                            "Для звонка необходимо разрешить доступ к микрофону и камере"
+                        )
+                    }
+                }
+            }
+        }
+
+    val outgoingPermissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+            pendingOutgoingCall?.let { pending ->
+                pendingOutgoingCall = null
+
+                val video = pending.optBoolean("video")
+                val audioGranted =
+                    permissions[Manifest.permission.RECORD_AUDIO] == true
+                val cameraGranted =
+                    !video || permissions[Manifest.permission.CAMERA] == true
+
+                if (audioGranted && cameraGranted) {
+                    NativeCallManager.startOutgoing(
+                        context = context,
+                        token = NativeApi.token(context),
+                        chatId = pending.optInt("chatId"),
+                        peerUserId = pending.optInt("peerUserId"),
+                        peerName = pending.optString("peerName"),
+                        video = video
+                    )
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            "Для звонка необходимо разрешить доступ к микрофону и камере"
+                        )
+                    }
+                }
+            }
+        }
+
+    fun requestOutgoingCall(video: Boolean) {
+        if (activeChatUserId <= 0) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    "Не удалось определить собеседника"
+                )
+            }
+            return
+        }
+
+        pendingOutgoingCall = JSONObject()
+            .put("chatId", activeChatId)
+            .put("peerUserId", activeChatUserId)
+            .put("peerName", activeChatTitle)
+            .put("video", video)
+
+        val requiredPermissions = if (video) {
+            arrayOf(
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.CAMERA
+            )
+        } else {
+            arrayOf(Manifest.permission.RECORD_AUDIO)
+        }
+
+        outgoingPermissionLauncher.launch(requiredPermissions)
+    }
 
     DisposableEffect(Unit) {
         val incomingListener = Emitter.Listener { args ->
@@ -317,7 +429,9 @@ private fun RevOxApp() {
                     chatId = activeChatId,
                     title = activeChatTitle,
                     currentUserId = NativeApi.userId(context),
-                    onBack = { goBack() }
+                    onBack = { goBack() },
+                    onAudioCall = { requestOutgoingCall(false) },
+                    onVideoCall = { requestOutgoingCall(true) }
                 )
 
                 Page.CALLS -> CallsScreen(
@@ -382,38 +496,35 @@ private fun RevOxApp() {
                 },
                 title = {
                     Text(
-                        if (isVideo) "Видеозвонок" else "Аудиозвонок",
+                        if (isVideo) "Входящий видеозвонок" else "Входящий аудиозвонок",
                         color = RevOxColors.Primary
                     )
                 },
                 text = {
                     Column {
                         Text(
-                            "Входящий звонок от $callerName",
+                            callerName,
                             color = RevOxColors.Primary
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            if (isVideo) "Вас приглашают к видеозвонку"
-                            else "Вас приглашают к аудиозвонку",
-                            color = RevOxColors.Secondary
                         )
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        NativeCallManager.acceptIncoming(
-                            context = context,
-                            token = NativeApi.token(context),
-                            chatId = chatId,
-                            peerUserId = callerId,
-                            peerName = callerName,
-                            callId = callId,
-                            video = isVideo
-                        )
+                        pendingIncomingCall = JSONObject(call.toString())
                         incomingCall = null
+
+                        val requiredPermissions = if (isVideo) {
+                            arrayOf(
+                                Manifest.permission.RECORD_AUDIO,
+                                Manifest.permission.CAMERA
+                            )
+                        } else {
+                            arrayOf(Manifest.permission.RECORD_AUDIO)
+                        }
+
+                        incomingPermissionLauncher.launch(requiredPermissions)
                     }) {
-                        Text("Принять", color = RevOxColors.Accent)
+                        Text("Ответить", color = RevOxColors.Primary)
                     }
                 },
                 dismissButton = {

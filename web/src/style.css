@@ -2149,3 +2149,139 @@ input:disabled,
     }
 }
 
+
+
+/* REVOX MONOCHROME LIGHT SYSTEM */
+:root {
+  color-scheme: light;
+  --panel: #ffffff;
+  --panel-2: #f3f4f6;
+  --border: #e2e4e8;
+  --muted: #777b83;
+  --purple: #34363b;
+  --glass-bg: rgba(255,255,255,.76);
+  --glass-border: rgba(35,38,44,.10);
+  --glass-highlight: rgba(255,255,255,.9);
+  --glass-shadow: 0 10px 30px rgba(25,28,34,.07);
+}
+body, .app-shell, .conversation, .auth-page {
+  background: #f5f6f8 !important;
+  color: #202226 !important;
+}
+.sidebar, .conversation-header, .side-nav {
+  background: rgba(255,255,255,.82) !important;
+  color: #202226 !important;
+  border-color: #e5e6e9 !important;
+}
+.search-box, .composer, .auth-card, .settings-profile-card {
+  background: rgba(255,255,255,.78) !important;
+  color: #202226 !important;
+  border-color: #e1e3e7 !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95),
+              0 8px 24px rgba(25,28,34,.055) !important;
+}
+input, textarea, .auth-form input {
+  color: #202226 !important;
+  background: rgba(255,255,255,.86) !important;
+  border-color: #dfe1e5 !important;
+}
+.nav-item, .text-button, .settings-section-title {
+  color: #656a73 !important;
+}
+.nav-item:hover, .nav-item.selected, .chat-item.active {
+  color: #202226 !important;
+  background: #e9eaed !important;
+  border-color: #dfe1e5 !important;
+}
+.chat-item, .contact-item {
+  background: rgba(255,255,255,.64) !important;
+  border-color: rgba(40,44,50,.07) !important;
+  box-shadow: 0 3px 12px rgba(25,28,34,.035) !important;
+}
+.chat-item:hover, .contact-item:hover {
+  background: #fff !important;
+}
+.message-bubble {
+  background: #fff !important;
+  color: #202226 !important;
+  border: 1px solid #e5e6e9 !important;
+  box-shadow: 0 2px 8px rgba(20,22,26,.035) !important;
+}
+.message-row.mine .message-bubble {
+  background: #eceef1 !important;
+  color: #202226 !important;
+  border-color: #e0e2e6 !important;
+}
+.message-meta, .message-meta svg {
+  color: #777b83 !important;
+}
+.icon-button, .call-close {
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  border-radius: 50% !important;
+  background: rgba(255,255,255,.78) !important;
+  color: #303238 !important;
+  border: 1px solid #e0e2e6 !important;
+  box-shadow: 0 3px 12px rgba(20,22,26,.055) !important;
+}
+.call-screen, .call-overlay {
+  background: #f4f5f7 !important;
+  color: #202226 !important;
+}
+.call-screen {
+  background: linear-gradient(160deg,#fff,#f0f1f3) !important;
+  color: #202226 !important;
+}
+.call-person h2, .call-person p, .call-topline,
+.call-control, .video-call-person {
+  color: #202226 !important;
+}
+.call-avatar {
+  background: linear-gradient(145deg,#d9dce1,#aeb2b9) !important;
+  color: #303238 !important;
+}
+.call-control {
+  width: 58px !important;
+  min-width: 58px !important;
+  max-width: 58px !important;
+  height: 58px !important;
+  min-height: 58px !important;
+  flex: 0 0 58px !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: #e5e7eb !important;
+  color: #303238 !important;
+  border-color: #d8dbe0 !important;
+}
+.call-control.accept {
+  background: #278b57 !important;
+  color: #fff !important;
+}
+.call-control.reject, .call-control.end-call-control {
+  background: #c4474b !important;
+  color: #fff !important;
+}
+.call-control span {
+  color: #303238 !important;
+}
+.call-close {
+  color: #303238 !important;
+}
+.settings-item {
+  /* Keep the established settings control shape. */
+  background: rgba(255,255,255,.76) !important;
+  color: #202226 !important;
+  border-color: #e1e3e7 !important;
+}
+.settings-toggle.on {
+  background: #777b83 !important;
+}
+.settings-toggle span {
+  background: #fff !important;
+}
+.alert.notice {
+  color: #303238 !important;
+  background: #eceef1 !important;
+  border-color: #dfe1e5 !important;
+}

@@ -12,8 +12,8 @@ object RevOxColors {
     val Glass = Color(0xEFFFFFFF)
     val Border = Color(0xFFE5E7EB)
 
-    val Accent = Color(0xFF7356D8)
-    val AccentSoft = Color(0xFF8B75D6)
+    val Accent = Color(0xFF34363B)
+    val AccentSoft = Color(0xFF686B72)
 
     val Primary = Color(0xFF17171C)
     val Secondary = Color(0xFF737681)
@@ -22,7 +22,7 @@ object RevOxColors {
     val Online = Color(0xFF279B67)
     val Error = Color(0xFFD94B57)
 
-    val OutgoingMessage = Color(0xFFEEE9FF)
+    val OutgoingMessage = Color(0xFFF0F1F3)
     val IncomingMessage = Color(0xFFFFFFFF)
 }
 

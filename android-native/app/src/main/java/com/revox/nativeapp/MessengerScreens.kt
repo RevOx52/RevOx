@@ -14,6 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -569,7 +572,9 @@ fun ConversationScreen(
     chatId: Int,
     title: String,
     currentUserId: Int,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onAudioCall: () -> Unit,
+    onVideoCall: () -> Unit
 ) {
     var messages by remember { mutableStateOf(emptyList<JSONObject>()) }
     var draft by remember { mutableStateOf("") }
@@ -646,11 +651,44 @@ fun ConversationScreen(
             Modifier.fillMaxWidth().background(RevOxColors.Surface).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onBack) { Text("‹", color = RevOxColors.Accent, fontSize = 24.sp) }
+            TextButton(onClick = onBack) {
+                Text("‹", color = RevOxColors.Primary, fontSize = 24.sp)
+            }
             Avatar(title)
             Spacer(Modifier.width(10.dp))
-            Text(title, color = RevOxColors.Primary,
-                fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                title,
+                color = RevOxColors.Primary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1
+            )
+            IconButton(
+                onClick = onAudioCall,
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(RevOxColors.Background, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Call,
+                    contentDescription = "Аудиозвонок",
+                    tint = RevOxColors.Primary
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            IconButton(
+                onClick = onVideoCall,
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(RevOxColors.Background, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Videocam,
+                    contentDescription = "Видеозвонок",
+                    tint = RevOxColors.Primary
+                )
+            }
         }
 
         if (error.isNotBlank()) {
@@ -694,10 +732,8 @@ fun ConversationScreen(
                                 )
                             }
                             if (mine) {
-                                Text(
-                                    if (message.optBoolean("is_read")) "✓✓" else "✓",
-                                    color = RevOxColors.Accent,
-                                    fontSize = 10.sp,
+                                ReadReceipt(
+                                    read = message.optBoolean("is_read"),
                                     modifier = Modifier.align(Alignment.End)
                                 )
                             }
@@ -749,5 +785,34 @@ private fun Avatar(name: String) {
         Text(name.trim().take(1).uppercase().ifBlank { "R" },
             color = RevOxColors.Primary, fontSize = 18.sp,
             fontWeight = FontWeight.Medium)
+    }
+}
+
+
+@Composable
+private fun ReadReceipt(read: Boolean, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(
+        modifier = modifier.size(width = if (read) 19.dp else 12.dp, height = 12.dp)
+    ) {
+        val color = RevOxColors.Secondary
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = 1.5.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        fun check(x: Float, y: Float) {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x, y + size.height * .45f)
+                lineTo(x + size.width * .22f, y + size.height * .72f)
+                lineTo(x + size.width * .68f, y + size.height * .18f)
+            }
+            drawPath(path, color, style = stroke)
+        }
+        if (read) {
+            check(size.width * .02f, 0f)
+            check(size.width * .30f, 0f)
+        } else {
+            check(size.width * .10f, 0f)
+        }
     }
 }
