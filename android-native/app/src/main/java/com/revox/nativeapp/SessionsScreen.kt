@@ -1,5 +1,7 @@
 package com.revox.nativeapp
 
+
+import com.revox.nativeapp.ui.theme.RevOxColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
