@@ -713,7 +713,7 @@ fun ConversationScreen(
                         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
                     ) {
                         Column(
-                            Modifier.widthIn(max = 300.dp)
+                            Modifier.widthIn(max = 320.dp)
                                 .background(
                                     if (mine) RevOxColors.OutgoingMessage else RevOxColors.IncomingMessage,
                                     RoundedCornerShape(16.dp)
@@ -746,6 +746,25 @@ fun ConversationScreen(
         VoiceComposer(
             token = token,
             chatId = chatId,
+            draft = draft,
+            onDraftChange = { draft = it },
+            onSendText = {
+                val textToSend = draft.trim()
+
+                if (textToSend.isNotBlank()) {
+                    sendCurrentMessage(
+                        scope = scope,
+                        token = token,
+                        chatId = chatId,
+                        draft = textToSend,
+                        onSuccess = {
+                            addMessage(it)
+                            draft = ""
+                        },
+                        onError = { error = it }
+                    )
+                }
+            },
             onVoiceSent = { addMessage(it) },
             onError = { error = it }
         )
@@ -779,7 +798,7 @@ private fun sendCurrentMessage(
 @Composable
 private fun Avatar(name: String) {
     Box(
-        Modifier.size(46.dp).background(RevOxColors.SurfaceElevated, CircleShape),
+        Modifier.size(50.dp).background(RevOxColors.SurfaceElevated, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(name.trim().take(1).uppercase().ifBlank { "R" },

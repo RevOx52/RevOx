@@ -42,6 +42,11 @@ import com.revox.nativeapp.ui.theme.RevOxColors
 import com.revox.nativeapp.ui.theme.RevOxTheme
 import org.json.JSONObject
 import io.socket.emitter.Emitter
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.rotate
 
 private enum class Page {
     AUTH, CHATS, CONTACTS, CHAT, CALLS, PROFILE, SETTINGS, SESSIONS
@@ -136,7 +141,64 @@ private fun RevOxApp(
     }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    fun saveSettingsToServer(
+        notificationsValue: Boolean = notifications,
+        soundsValue: Boolean = sounds,
+        animationsValue: Boolean = animations,
+        themeValue: String = themeMode
+    ) {
+        val token = NativeApi.token(context)
+        if (token.isBlank()) return
+
+        val payload = JSONObject()
+            .put("notifications", notificationsValue)
+            .put("sounds", soundsValue)
+            .put("animations", animationsValue)
+            .put("theme", themeValue)
+
+        scope.launch {
+            try {
+                NativeApi.saveSettings(token, payload)
+            } catch (error: Exception) {
+                snackbarHostState.showSnackbar(
+                    error.message ?: "Не удалось синхронизировать настройки"
+                )
+            }
+        }
+    }
+
     var isAuthenticating by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val savedToken = NativeApi.token(context)
+
+        if (savedToken.isNotBlank()) {
+            page = Page.CHATS
+            NativeSocket.connect(savedToken)
+
+            try {
+                val user = NativeApi.loadMe(savedToken)
+                NativeApi.saveSession(context, savedToken, user)
+            } catch (e: NativeApiException) {
+                if (e.statusCode == 401) {
+                    NativeApi.clearSession(context)
+                    NativeSocket.disconnect()
+                    page = Page.AUTH
+                    authMessage = "Сессия завершена. Войди снова."
+                } else {
+                    snackbarHostState.showSnackbar(
+                        "Не удалось проверить сессию. Попробуй позже."
+                    )
+                }
+            } catch (e: Exception) {
+                snackbarHostState.showSnackbar(
+                    "Нет соединения. Сохранённая сессия оставлена."
+                )
+            }
+        }
+    }
+
     var activeChatId by remember { mutableIntStateOf(0) }
     var activeChatTitle by remember { mutableStateOf("") }
     var activeChatUserId by remember { mutableIntStateOf(0) }
@@ -281,6 +343,37 @@ private fun RevOxApp(
     }
 
     val isMain = page != Page.AUTH
+
+    LaunchedEffect(page) {
+        if (page == Page.SETTINGS) {
+            val token = NativeApi.token(context)
+            if (token.isNotBlank()) {
+                try {
+                    val remote = NativeApi.loadSettings(token)
+
+                    notifications = remote.optBoolean("notifications", notifications)
+                    sounds = remote.optBoolean("sounds", sounds)
+                    animations = remote.optBoolean("animations", animations)
+
+                    val remoteTheme = remote.optString("theme", themeMode)
+                    if (remoteTheme in listOf("system", "light", "dark")) {
+                        onThemeModeChange(remoteTheme)
+                    }
+
+                    uiPreferences.edit()
+                        .putBoolean("notifications", notifications)
+                        .putBoolean("sounds", sounds)
+                        .putBoolean("animations", animations)
+                        .putString("theme_mode", remoteTheme)
+                        .apply()
+                } catch (error: Exception) {
+                    snackbarHostState.showSnackbar(
+                        error.message ?: "Не удалось загрузить настройки"
+                    )
+                }
+            }
+        }
+    }
 
     LaunchedEffect(authMessage, isMain) {
         if (isMain && authMessage.isNotBlank()) {
@@ -518,19 +611,26 @@ private fun RevOxApp(
                     onNotifications = {
                         notifications = it
                         uiPreferences.edit().putBoolean("notifications", it).apply()
+                        saveSettingsToServer(notificationsValue = it)
                     },
                     sounds = sounds,
                     onSounds = {
                         sounds = it
                         uiPreferences.edit().putBoolean("sounds", it).apply()
+                        saveSettingsToServer(soundsValue = it)
                     },
                     animations = animations,
                     onAnimations = {
                         animations = it
                         uiPreferences.edit().putBoolean("animations", it).apply()
+                        saveSettingsToServer(animationsValue = it)
                     },
                     themeMode = themeMode,
-                    onThemeMode = onThemeModeChange,
+                    onThemeMode = {
+                        onThemeModeChange(it)
+                        uiPreferences.edit().putString("theme_mode", it).apply()
+                        saveSettingsToServer(themeValue = it)
+                    },
                     onBack = { goBack() },
                     onSessions = { navigateTo(Page.SESSIONS) },
                     onPrivacy = {
@@ -879,13 +979,50 @@ private fun MainContent(
 }
 
 @Composable
+
+
+@Composable
+private fun RevOxIconTile(
+    icon: ImageVector,
+    backgroundColor: Color,
+    modifier: Modifier = Modifier,
+    rotation: Float = 0f
+) {
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(backgroundColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier
+                .size(21.dp)
+                .rotate(rotation)
+        )
+    }
+}
+
+@Composable
 private fun ActionRow(
     title: String,
     symbol: String,
     onClick: () -> Unit
 ) {
+    var pressed by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (pressed) 90f else 0f,
+        animationSpec = tween(350),
+        label = "settings_rotation"
+    )
     Surface(
-        onClick = onClick,
+        onClick = {
+            pressed = !pressed
+            onClick()
+        },
         color = RevOxColors.Surface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, RevOxColors.Border)
@@ -893,59 +1030,37 @@ private fun ActionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(symbol, color = RevOxColors.Accent, fontSize = 20.sp)
-            Spacer(Modifier.width(12.dp))
-            Text(title, color = RevOxColors.Primary, fontSize = 13.sp)
+            val icon = when (symbol) {
+                "⚙" -> Icons.Filled.Settings
+                "◇" -> Icons.Filled.Security
+                "▣" -> Icons.Filled.Devices
+                "⌑" -> Icons.Filled.Lock
+                else -> Icons.Filled.Tune
+            }
+            val tileColor = when (symbol) {
+                "⚙" -> Color(0xFF6875D9)
+                "◇" -> Color(0xFF31A879)
+                "▣" -> Color(0xFF3989D8)
+                "⌑" -> Color(0xFF8A65C7)
+                else -> Color(0xFF6875D9)
+            }
+            RevOxIconTile(
+                icon = icon,
+                backgroundColor = tileColor,
+                rotation = if (symbol == "⚙") rotation else 0f
+            )
+            Spacer(Modifier.width(13.dp))
+            Text(title, color = RevOxColors.Primary, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            Text("›", color = RevOxColors.Secondary, fontSize = 22.sp)
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = RevOxColors.Secondary
+            )
         }
-    }
-}
-
-@Composable
-private fun ProfileScreen(
-    onSettings: () -> Unit,
-    onEdit: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 24.dp, bottom = 120.dp)
-    ) {
-        Text("Профиль", color = RevOxColors.Primary, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-
-        Spacer(Modifier.height(30.dp))
-
-        Box(
-            modifier = Modifier
-                .size(88.dp)
-                .clip(CircleShape)
-                .background(RevOxColors.SurfaceElevated),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("R", color = RevOxColors.Accent, fontSize = 38.sp)
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Text("Ваш профиль", color = RevOxColors.Primary, fontSize = 21.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(5.dp))
-        Text("Данные аккаунта появятся после входа", color = RevOxColors.Secondary, fontSize = 12.sp)
-
-        Spacer(Modifier.height(26.dp))
-
-        ActionRow("Редактировать профиль", "✎", onEdit)
-        Spacer(Modifier.height(10.dp))
-        ActionRow("Настройки", "⚙", onSettings)
-        Spacer(Modifier.height(10.dp))
-        ActionRow("Конфиденциальность", "◇", onSettings)
-        Spacer(Modifier.height(10.dp))
-        ActionRow("Устройства и сессии", "▣", onSettings)
     }
 }
 
@@ -1099,18 +1214,39 @@ private fun SettingsScreen(
 }
 
 @Composable
+
+@Composable
 private fun SettingSwitch(
     title: String,
     checked: Boolean,
     onChecked: (Boolean) -> Unit
 ) {
+    val icon = when (title) {
+        "Уведомления" -> Icons.Filled.Notifications
+        "Звуки" -> Icons.Filled.VolumeUp
+        "Плавные анимации" -> Icons.Filled.Animation
+        else -> Icons.Filled.Tune
+    }
+    val tileColor = when (title) {
+        "Уведомления" -> Color(0xFFE34D59)
+        "Звуки" -> Color(0xFF3989D8)
+        "Плавные анимации" -> Color(0xFF8A65C7)
+        else -> Color(0xFF6875D9)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 9.dp),
+            .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = RevOxColors.Primary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        RevOxIconTile(icon, tileColor)
+        Spacer(Modifier.width(13.dp))
+        Text(
+            title,
+            color = RevOxColors.Primary,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f)
+        )
         Switch(
             checked = checked,
             onCheckedChange = onChecked,
@@ -1137,18 +1273,14 @@ private fun BottomNavigation(
 
     Surface(
         modifier = modifier
-            .padding(horizontal = 22.dp)
             .fillMaxWidth()
-            .height(72.dp),
-        shape = RoundedCornerShape(27.dp),
-        color = Color(0xE6222429),
-        border = BorderStroke(1.dp, Color(0x24FFFFFF)),
-        shadowElevation = 18.dp
+            .height(64.dp),
+        color = RevOxColors.Surface,
+        border = BorderStroke(1.dp, RevOxColors.Border),
+        shadowElevation = 8.dp
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
+            modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1159,11 +1291,6 @@ private fun BottomNavigation(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(
-                            if (active) Color(0x24B8A0FF)
-                            else Color.Transparent
-                        )
                         .clickable { onSelect(page) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -1173,7 +1300,7 @@ private fun BottomNavigation(
                         contentDescription = label,
                         tint = if (active) RevOxColors.Accent
                         else RevOxColors.Secondary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(23.dp)
                     )
 
                     Spacer(Modifier.height(3.dp))
@@ -1182,7 +1309,7 @@ private fun BottomNavigation(
                         label,
                         color = if (active) RevOxColors.Accent
                         else RevOxColors.Secondary,
-                        fontSize = 9.sp,
+                        fontSize = 10.sp,
                         fontWeight = if (active) FontWeight.SemiBold
                         else FontWeight.Normal
                     )
@@ -1191,6 +1318,7 @@ private fun BottomNavigation(
         }
     }
 }
+
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = RevOxColors.Accent,

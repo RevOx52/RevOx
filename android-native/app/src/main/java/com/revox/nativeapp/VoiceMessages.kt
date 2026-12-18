@@ -41,6 +41,9 @@ private fun voiceTime(ms: Long): String {
 fun VoiceComposer(
     token: String,
     chatId: Int,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onSendText: () -> Unit,
     onVoiceSent: (JSONObject) -> Unit,
     onError: (String) -> Unit
 ) {
@@ -252,18 +255,51 @@ fun VoiceComposer(
             }
         } else {
             OutlinedTextField(
-                value = "",
-                onValueChange = {},
-                readOnly = true,
-                enabled = false,
+                value = draft,
+                onValueChange = onDraftChange,
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Зажми микрофон для записи") },
-                shape = RoundedCornerShape(18.dp),
-                singleLine = true
+                placeholder = {
+                    Text("Сообщение", color = RevOxColors.Muted)
+                },
+                shape = RoundedCornerShape(22.dp),
+                singleLine = true,
+                enabled = !uploading,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = RevOxColors.Accent,
+                    unfocusedBorderColor = RevOxColors.Border,
+                    focusedTextColor = RevOxColors.Primary,
+                    unfocusedTextColor = RevOxColors.Primary,
+                    cursorColor = RevOxColors.Accent,
+                    focusedContainerColor = RevOxColors.Surface,
+                    unfocusedContainerColor = RevOxColors.Surface
+                )
             )
-            Spacer(Modifier.width(8.dp))
+
+            Spacer(Modifier.width(6.dp))
+
+            if (draft.isNotBlank()) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .background(RevOxColors.Accent, CircleShape)
+                        .clickable(enabled = !uploading) {
+                            onSendText()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "➤",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
+            }
+
             Box(
-                Modifier.size(50.dp)
+                Modifier.size(46.dp)
                     .background(RevOxColors.Accent, CircleShape)
                     .pointerInput(Unit) {
                         awaitEachGesture {
