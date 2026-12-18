@@ -6,6 +6,7 @@ const multer = require("multer");
 
 const auth = require("../middleware/auth");
 const database = require("../database");
+const firebase = require("../firebase");
 
 const router = express.Router();
 const uploadDir = path.join(__dirname, "../uploads");
@@ -270,6 +271,66 @@ router.post("/send", auth, parseUpload, async (req, res) => {
 
         if (req.io) {
             req.io.to("chat_" + chatId).emit("new_message", message);
+        }
+
+        // Push для фото, видео и голосовых сообщений.
+        // Не отправляем уведомление пользователям, которые уже онлайн.
+        try {
+            const senderRows = await database.query(
+                `SELECT first_name, last_name, username
+                 FROM users WHERE id = $1 LIMIT 1`,
+                [userId]
+            );
+
+            const sender = senderRows[0] || {};
+            const senderName = [
+                sender.first_name,
+                sender.last_name
+            ].filter(Boolean).join(" ").trim()
+                || sender.username
+                || "Пользователь";
+
+            const labels = {
+                image: "Фото",
+                video: "Видео",
+                audio: "Голосовое сообщение"
+            };
+
+            const body = `${labels[detected.type] || "Вложение"} от ${senderName}`;
+
+            const recipients = await database.query(
+                `SELECT u.id, u.push_token
+                 FROM chat_members cm
+                 JOIN users u ON u.id = cm.user_id
+                 WHERE cm.chat_id = $1 AND cm.user_id != $2`,
+                [chatId, userId]
+            );
+
+            for (const receiver of recipients) {
+                if (!receiver.push_token) continue;
+
+                const online = global.onlineUsers?.get(Number(receiver.id));
+                if (online && online.size > 0) continue;
+
+                await firebase.sendNotification(
+                    receiver.push_token,
+                    "RevOx",
+                    body,
+                    {
+                        type: "new_message",
+                        chatId: String(chatId),
+                        messageId: String(message.id),
+                        messageType: String(detected.type),
+                        senderId: String(userId),
+                        senderName: String(senderName)
+                    }
+                );
+            }
+        } catch (pushError) {
+            console.error(
+                "Media push notification failed:",
+                pushError.message
+            );
         }
 
         return res.json({

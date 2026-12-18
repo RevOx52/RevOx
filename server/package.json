@@ -20,6 +20,7 @@
     "resend": "^6.17.2",
     "socket.io": "^4.8.3",
     "sql.js": "^1.14.1",
-    "google-auth-library": "^11.4.1"
+    "google-auth-library": "^11.4.1",
+    "firebase-admin": "^13.4.0"
   }
 }

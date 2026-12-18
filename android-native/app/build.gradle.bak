@@ -8,11 +8,11 @@ val codemagicBuildNumber =
     System.getenv("CM_BUILD_NUMBER")?.toIntOrNull() ?: 1
 
 android {
-    namespace = "com.revox.nativeapp"
+    namespace = "com.revox.messenger"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.revox.nativeapp"
+        applicationId = "com.revox.messenger"
         minSdk = 24
         targetSdk = 35
 

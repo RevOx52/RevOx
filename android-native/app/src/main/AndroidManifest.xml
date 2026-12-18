@@ -21,7 +21,7 @@
         android:usesCleartextTraffic="false">
 
         <service
-            android:name="com.revox.nativeapp.RevOxMessagingService"
+            android:name="com.revox.messenger.RevOxMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
@@ -29,7 +29,7 @@
         </service>
 
         <activity
-            android:name="com.revox.nativeapp.MainActivity"
+            android:name="com.revox.messenger.MainActivity"
             android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
@@ -38,10 +38,10 @@
             </intent-filter>
         </activity>
             <receiver
-            android:name="com.revox.nativeapp.EnableBatterySaverReceiver"
+            android:name="com.revox.messenger.EnableBatterySaverReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.revox.nativeapp.ENABLE_BATTERY_SAVER" />
+                <action android:name="com.revox.messenger.ENABLE_BATTERY_SAVER" />
             </intent-filter>
         </receiver>
     </application>

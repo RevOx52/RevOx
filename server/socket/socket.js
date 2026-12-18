@@ -450,13 +450,44 @@ function initSocket(server) {
                     || caller.username
                     || "Неизвестный пользователь";
 
+                const isVideoCall = data.video === true;
+
                 io.to(userRoom(targetUserId)).emit("call:incoming", {
                     chatId,
                     callId,
                     fromUserId: userId,
                     fromUserName,
-                    video: data.video === true
+                    video: isVideoCall
                 });
+
+                // Если получатель не подключён, отправляем push-уведомление.
+                if (!isUserOnline(targetUserId)) {
+                    try {
+                        const recipientRows = await database.query(
+                            "SELECT push_token FROM users WHERE id = $1 LIMIT 1",
+                            [targetUserId]
+                        );
+                        const pushToken = recipientRows[0]?.push_token;
+
+                        if (pushToken) {
+                            await firebase.sendNotification(
+                                pushToken,
+                                isVideoCall ? "Входящий видеозвонок" : "Входящий аудиозвонок",
+                                `Вызов от пользователя: ${fromUserName}`,
+                                {
+                                    type: "incoming_call",
+                                    chatId: String(chatId),
+                                    callId,
+                                    fromUserId: String(userId),
+                                    fromUserName: String(fromUserName),
+                                    video: String(isVideoCall)
+                                }
+                            );
+                        }
+                    } catch (pushError) {
+                        console.error("Incoming call push failed:", pushError.message);
+                    }
+                }
             } catch (error) {
                 console.error("Call invite failed:", error.message);
             }
