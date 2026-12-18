@@ -53,8 +53,49 @@ private enum class Page {
 }
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        var pendingCallPayload by mutableStateOf<JSONObject?>(null)
+            private set
+
+        fun clearPendingCall() {
+            pendingCallPayload = null
+        }
+    }
+
+    private fun readIncomingCall(intent: android.content.Intent?) {
+        val callId = intent?.getStringExtra("callId").orEmpty()
+        if (callId.isBlank()) return
+
+        pendingCallPayload = JSONObject()
+            .put("callId", callId)
+            .put("chatId", intent?.getStringExtra("chatId")?.toIntOrNull() ?: 0)
+            .put("fromUserId", intent?.getStringExtra("fromUserId")?.toIntOrNull() ?: 0)
+            .put("fromUserName", intent?.getStringExtra("fromUserName").orEmpty())
+            .put("video", intent?.getStringExtra("video") == "true")
+
+        intent?.removeExtra("callId")
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIncomingCall(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readIncomingCall(intent)
+
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                501
+            )
+        }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -209,7 +250,17 @@ private fun RevOxApp(
     var activeChatId by remember { mutableIntStateOf(0) }
     var activeChatTitle by remember { mutableStateOf("") }
     var activeChatUserId by remember { mutableIntStateOf(0) }
-    var incomingCall by remember { mutableStateOf<JSONObject?>(null) }
+    var incomingCall by remember {
+        mutableStateOf(MainActivity.pendingCallPayload?.let {
+            JSONObject(it.toString())
+        })
+    }
+    LaunchedEffect(MainActivity.pendingCallPayload) {
+        MainActivity.pendingCallPayload?.let {
+            incomingCall = JSONObject(it.toString())
+            MainActivity.clearPendingCall()
+        }
+    }
     var pendingIncomingCall by remember { mutableStateOf<JSONObject?>(null) }
     var pendingOutgoingCall by remember { mutableStateOf<JSONObject?>(null) }
     val incomingPermissionScope = rememberCoroutineScope()

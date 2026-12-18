@@ -1,6 +1,7 @@
 package com.revox.nativeapp
 
 import android.content.Context
+import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 import org.json.JSONArray
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,65 @@ object NativeApi {
             .putString("name", user.optString("first_name"))
             .putString("username", user.optString("username"))
             .apply()
+
+        syncPushToken(context)
+    }
+
+    fun syncPushToken(context: Context) {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("fcm_token", null)
+
+        if (!saved.isNullOrBlank()) {
+            registerPushToken(context, saved)
+            return
+        }
+
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { pushToken ->
+                if (pushToken.isNotBlank()) {
+                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .edit().putString("fcm_token", pushToken).apply()
+                    registerPushToken(context, pushToken)
+                }
+            }
+            .addOnFailureListener {
+                android.util.Log.w("RevOx", "Could not obtain FCM token", it)
+            }
+    }
+
+    fun registerPushToken(context: Context, pushToken: String) {
+        if (pushToken.isBlank()) return
+
+        val authToken = token(context)
+        if (authToken.isBlank()) return
+
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL("$BASE/api/user/push-token")
+                    .openConnection() as HttpURLConnection
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15000
+                connection.readTimeout = 15000
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer $authToken")
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { output ->
+                    output.write(
+                        JSONObject().put("token", pushToken).toString()
+                            .toByteArray(Charsets.UTF_8)
+                    )
+                }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    android.util.Log.w("RevOx", "FCM token registration failed: $status")
+                }
+            } catch (error: Exception) {
+                android.util.Log.w("RevOx", "FCM token registration error", error)
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
     }
 
     fun clearSession(context: Context) {
