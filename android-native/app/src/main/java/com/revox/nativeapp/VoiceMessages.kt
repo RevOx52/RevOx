@@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -198,10 +205,25 @@ fun VoiceComposer(
                     }
                 }
             ) {
-                Text("▶ Прослушать", color = RevOxColors.Accent)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Прослушать",
+                        tint = RevOxColors.Accent
+                    )
+                    Text("Прослушать", color = RevOxColors.Accent)
+                }
             }
             TextButton(onClick = { cancelRecording() }) {
-                Text("×", color = RevOxColors.Error, fontSize = 20.sp)
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Удалить запись",
+                    tint = RevOxColors.Error,
+                    modifier = Modifier.size(20.dp)
+                )
             }
             Spacer(Modifier.weight(1f))
             Button(
@@ -287,11 +309,11 @@ fun VoiceComposer(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "➤",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                    Icon(
+                        Icons.Filled.Send,
+                        contentDescription = "Отправить",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -336,7 +358,12 @@ fun VoiceComposer(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text("●", color = Color.White, fontSize = 19.sp)
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = "Запись голосового сообщения",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
@@ -445,7 +472,19 @@ fun VoiceMessageBubble(
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier.size(38.dp)
         ) {
-            Text(if (loading) "…" else if (playing) "Ⅱ" else "▶")
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = RevOxColors.Accent,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (playing) "Пауза" else "Воспроизвести",
+                    tint = RevOxColors.Primary
+                )
+            }
         }
         Spacer(Modifier.width(9.dp))
         Column {
