@@ -54,6 +54,13 @@ async function init() {
                 ON users(google_sub)
                 WHERE google_sub IS NOT NULL;
 
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id BIGINT PRIMARY KEY
+                    REFERENCES users(id) ON DELETE CASCADE,
+                settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+
             CREATE TABLE IF NOT EXISTS chats (
                 id BIGSERIAL PRIMARY KEY,
                 created_at TIMESTAMPTZ DEFAULT NOW()

@@ -148,6 +148,13 @@ private fun RevOxApp(
         animationsValue: Boolean = animations,
         themeValue: String = themeMode
     ) {
+        uiPreferences.edit()
+            .putBoolean("notifications", notificationsValue)
+            .putBoolean("sounds", soundsValue)
+            .putBoolean("animations", animationsValue)
+            .putString("theme_mode", themeValue)
+            .apply()
+
         val token = NativeApi.token(context)
         if (token.isBlank()) return
 
@@ -374,6 +381,7 @@ private fun RevOxApp(
             }
         }
     }
+
 
     LaunchedEffect(authMessage, isMain) {
         if (isMain && authMessage.isNotBlank()) {
@@ -979,9 +987,6 @@ private fun MainContent(
 }
 
 @Composable
-
-
-@Composable
 private fun RevOxIconTile(
     icon: ImageVector,
     backgroundColor: Color,
@@ -1061,6 +1066,63 @@ private fun ActionRow(
                 tint = RevOxColors.Secondary
             )
         }
+    }
+}
+
+@Composable
+private fun ProfileScreen(
+    onSettings: () -> Unit,
+    onEdit: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(top = 24.dp, bottom = 120.dp)
+    ) {
+        Text(
+            "Профиль",
+            color = RevOxColors.Primary,
+            fontSize = 27.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        Spacer(Modifier.height(30.dp))
+
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(RevOxColors.SurfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("R", color = RevOxColors.Accent, fontSize = 38.sp)
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "Ваш профиль",
+            color = RevOxColors.Primary,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            "Данные аккаунта RevOx",
+            color = RevOxColors.Secondary,
+            fontSize = 12.sp
+        )
+
+        Spacer(Modifier.height(26.dp))
+        ActionRow("Редактировать профиль", "✎", onEdit)
+        Spacer(Modifier.height(10.dp))
+        ActionRow("Настройки", "⚙", onSettings)
+        Spacer(Modifier.height(10.dp))
+        ActionRow("Конфиденциальность", "◇", onSettings)
+        Spacer(Modifier.height(10.dp))
+        ActionRow("Устройства и сессии", "▣", onSettings)
     }
 }
 
@@ -1212,8 +1274,6 @@ private fun SettingsScreen(
         }
     }
 }
-
-@Composable
 
 @Composable
 private fun SettingSwitch(

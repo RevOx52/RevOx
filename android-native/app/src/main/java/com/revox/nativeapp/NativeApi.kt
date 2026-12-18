@@ -12,6 +12,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.net.URLEncoder
 
+class NativeApiException(val statusCode: Int, message: String) : Exception(message)
+
 object NativeApi {
     private const val BASE = ServerConfig.BASE_URL
     private const val PREFS = "revox_session"
@@ -72,7 +74,7 @@ object NativeApi {
             val json = JSONObject(response.ifBlank { "{}" })
 
             if (code !in 200..299 || !json.optBoolean("success", true)) {
-                throw Exception(json.optString("message").ifBlank {
+                throw NativeApiException(code, json.optString("message").ifBlank {
                     "Ошибка сервера ($code)"
                 })
             }
@@ -81,6 +83,11 @@ object NativeApi {
             connection.disconnect()
         }
     }
+
+    suspend fun loadMe(token: String): JSONObject =
+        request("/api/user/me", authToken = token)
+            .optJSONObject("user")
+            ?: throw Exception("Сервер не вернул профиль")
 
     suspend fun googleSignIn(idToken: String, nonce: String) =
         request("/api/auth/google", "POST",
@@ -107,6 +114,18 @@ object NativeApi {
             .put("firstName", firstName.trim())
             .put("lastName", lastName.trim())
             .put("username", username.trim().lowercase()))
+
+    suspend fun loadSettings(token: String): JSONObject =
+        request("/api/settings", authToken = token)
+            .optJSONObject("settings") ?: JSONObject()
+
+    suspend fun saveSettings(token: String, settings: JSONObject): JSONObject =
+        request(
+            "/api/settings",
+            "PUT",
+            JSONObject().put("settings", settings),
+            token
+        ).optJSONObject("settings") ?: settings
 
     suspend fun loadChats(token: String): JSONArray =
         request("/api/chats/", authToken = token).optJSONArray("chats") ?: JSONArray()
