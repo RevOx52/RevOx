@@ -48,6 +48,16 @@ jobs:
           echo "Version name: 1.0.$CM_BUILD_NUMBER"
           echo "Version code: $((1000 + CM_BUILD_NUMBER))"
 
+      - name: Configure Firebase
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "Missing GOOGLE_SERVICES_JSON_BASE64 secret"
+            exit 1
+          fi
+          echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android-native/app/google-services.json
+
       - name: Build RevOx APK
         run: |
           gradle :android-native:app:assembleDebug --no-daemon
