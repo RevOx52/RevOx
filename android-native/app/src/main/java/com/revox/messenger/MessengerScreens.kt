@@ -151,12 +151,50 @@ fun ChatListScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            TextButton(onClick = { refresh() }) {
-                Text("↻", color = RevOxColors.Secondary, fontSize = 23.sp)
+            Surface(
+                onClick = { refresh() },
+                shape = CircleShape,
+                color = RevOxColors.Surface.copy(alpha = 0.72f),
+                border = BorderStroke(
+                    1.dp,
+                    RevOxColors.Border.copy(alpha = 0.75f)
+                )
+            ) {
+                Box(
+                    Modifier.size(42.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = "Обновить чаты",
+                        tint = RevOxColors.Secondary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
             }
 
-            TextButton(onClick = onNewChat) {
-                Text("+", color = RevOxColors.Accent, fontSize = 29.sp)
+            Spacer(Modifier.width(9.dp))
+
+            Surface(
+                onClick = onNewChat,
+                shape = CircleShape,
+                color = RevOxColors.Accent.copy(alpha = 0.17f),
+                border = BorderStroke(
+                    1.dp,
+                    RevOxColors.Accent.copy(alpha = 0.38f)
+                )
+            ) {
+                Box(
+                    Modifier.size(42.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = "Новый чат",
+                        tint = RevOxColors.Accent,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
             }
         }
 
@@ -174,15 +212,15 @@ fun ChatListScreen(
                 Text("⌕", color = RevOxColors.Secondary, fontSize = 23.sp)
             },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = RevOxColors.AccentSoft,
-                unfocusedBorderColor = Color.Transparent,
+                focusedBorderColor = RevOxColors.Accent.copy(alpha = 0.65f),
+                unfocusedBorderColor = RevOxColors.Border.copy(alpha = 0.55f),
                 focusedTextColor = RevOxColors.Primary,
                 unfocusedTextColor = RevOxColors.Primary,
                 cursorColor = RevOxColors.Accent,
-                focusedContainerColor = RevOxColors.Surface,
-                unfocusedContainerColor = RevOxColors.Surface
+                focusedContainerColor = RevOxColors.Surface.copy(alpha = 0.88f),
+                unfocusedContainerColor = RevOxColors.Surface.copy(alpha = 0.68f)
             )
         )
 

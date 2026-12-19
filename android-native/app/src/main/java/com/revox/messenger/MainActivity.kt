@@ -43,6 +43,10 @@ import com.revox.messenger.ui.theme.RevOxTheme
 import org.json.JSONObject
 import io.socket.emitter.Emitter
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -1376,60 +1380,109 @@ private fun BottomNavigation(
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
-        Triple(Page.CHATS, Icons.Filled.Chat, "Чаты"),
-        Triple(Page.CONTACTS, Icons.Filled.PeopleAlt, "Контакты"),
-        Triple(Page.CALLS, Icons.Filled.Call, "Звонки"),
-        Triple(Page.PROFILE, Icons.Filled.Person, "Профиль")
+        Page.CHATS to "Чаты",
+        Page.CONTACTS to "Контакты",
+        Page.CALLS to "Звонки",
+        Page.PROFILE to "Профиль"
     )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp),
-        color = RevOxColors.Surface,
-        border = BorderStroke(1.dp, RevOxColors.Border),
-        shadowElevation = 8.dp
+            .padding(horizontal = 12.dp)
+            .height(76.dp),
+        shape = RoundedCornerShape(26.dp),
+        color = RevOxColors.Surface.copy(alpha = 0.88f),
+        border = BorderStroke(
+            1.dp,
+            RevOxColors.Border.copy(alpha = 0.75f)
+        ),
+        shadowElevation = 12.dp
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 5.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items.forEach { (page, icon, label) ->
+            items.forEach { (page, label) ->
                 val active = selected == page
+
+                val filledIcon = when (page) {
+                    Page.CHATS -> Icons.Filled.Chat
+                    Page.CONTACTS -> Icons.Filled.PeopleAlt
+                    Page.CALLS -> Icons.Filled.Call
+                    else -> Icons.Filled.Person
+                }
+
+                val outlineIcon = when (page) {
+                    Page.CHATS -> Icons.Outlined.ChatBubbleOutline
+                    Page.CONTACTS -> Icons.Outlined.People
+                    Page.CALLS -> Icons.Outlined.Call
+                    else -> Icons.Outlined.PersonOutline
+                }
+
+                val scale by animateFloatAsState(
+                    targetValue = if (active) 1.06f else 1f,
+                    animationSpec = tween(220),
+                    label = "navigation_scale"
+                )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable { onSelect(page) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (active) RevOxColors.Accent
-                        else RevOxColors.Secondary,
-                        modifier = Modifier.size(23.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .width(58.dp)
+                            .height(37.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(
+                                if (active)
+                                    RevOxColors.Accent.copy(alpha = 0.17f)
+                                else
+                                    Color.Transparent
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (active) filledIcon else outlineIcon,
+                            contentDescription = label,
+                            tint = if (active)
+                                RevOxColors.Accent
+                            else
+                                RevOxColors.Secondary,
+                            modifier = Modifier
+                                .size(23.dp)
+                                .scale(scale)
+                        )
+                    }
 
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
 
                     Text(
-                        label,
-                        color = if (active) RevOxColors.Accent
-                        else RevOxColors.Secondary,
+                        text = label,
+                        color = if (active)
+                            RevOxColors.Accent
+                        else
+                            RevOxColors.Secondary,
                         fontSize = 10.sp,
-                        fontWeight = if (active) FontWeight.SemiBold
-                        else FontWeight.Normal
+                        fontWeight = if (active)
+                            FontWeight.SemiBold
+                        else
+                            FontWeight.Normal
                     )
                 }
             }
         }
     }
 }
-
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = RevOxColors.Accent,
