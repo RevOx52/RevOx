@@ -10,6 +10,16 @@ val googleWebClientId = System.getenv("GOOGLE_WEB_CLIENT_ID") ?: ""
 val codemagicBuildNumber =
     System.getenv("CM_BUILD_NUMBER")?.toIntOrNull() ?: 1
 
+val appVersion = System.getenv("APP_VERSION")
+    ?.removePrefix("v")
+    ?.takeIf { it.isNotBlank() }
+    ?: "1.0.$codemagicBuildNumber"
+
+val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+
 android {
     namespace = "com.revox.messenger"
     compileSdk = 35
@@ -20,15 +30,32 @@ android {
         targetSdk = 35
 
         versionCode = 1000 + codemagicBuildNumber
-        versionName = "1.0.$codemagicBuildNumber"
+        versionName = appVersion
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = releaseKeystorePath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { file(it) }
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
     }
-
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
