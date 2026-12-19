@@ -4,11 +4,63 @@ const admin = require("firebase-admin");
 
 let firebaseReady = false;
 
+function describeServiceAccount(serviceAccount) {
+    if (
+        !serviceAccount ||
+        typeof serviceAccount !== "object" ||
+        Array.isArray(serviceAccount)
+    ) {
+        return "JSON root must be an object";
+    }
+
+    const required = ["project_id", "client_email", "private_key"];
+    const missing = required.filter((key) => {
+        return (
+            typeof serviceAccount[key] !== "string" ||
+            !serviceAccount[key].trim()
+        );
+    });
+
+    if (missing.length) {
+        return "Missing or empty required fields: " + missing.join(", ");
+    }
+
+    if (
+        !serviceAccount.private_key.includes("-----BEGIN PRIVATE KEY-----") ||
+        !serviceAccount.private_key.includes("-----END PRIVATE KEY-----")
+    ) {
+        return "private_key is present but is not a valid PEM private key";
+    }
+
+    return null;
+}
+
 try {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 
-    if (raw) {
-        const serviceAccount = JSON.parse(raw);
+    if (!raw || !raw.trim()) {
+        console.warn(
+            "Firebase is not configured: FIREBASE_SERVICE_ACCOUNT is empty; push notifications are disabled"
+        );
+    } else {
+        let serviceAccount;
+
+        try {
+            serviceAccount = JSON.parse(raw);
+        } catch {
+            throw new Error("FIREBASE_SERVICE_ACCOUNT is not valid JSON");
+        }
+
+        const validationError = describeServiceAccount(serviceAccount);
+
+        if (validationError) {
+            throw new Error(
+                "Invalid FIREBASE_SERVICE_ACCOUNT: " + validationError
+            );
+        }
+
+        serviceAccount.private_key =
+            serviceAccount.private_key.replace(/\\n/g, "\n");
 
         if (!admin.apps.length) {
             admin.initializeApp({
@@ -17,13 +69,15 @@ try {
         }
 
         firebaseReady = true;
-        console.log("Firebase Admin initialized");
-    } else {
-        console.warn(
-            "Firebase is not configured; push notifications are disabled"
+
+        console.log(
+            "Firebase Admin initialized for project:",
+            serviceAccount.project_id
         );
     }
 } catch (error) {
+    firebaseReady = false;
+
     console.error(
         "Firebase initialization failed; push notifications disabled:",
         error.message
@@ -38,7 +92,10 @@ const messaging = {
 
     async sendEachForMulticast(message) {
         if (!firebaseReady) {
-            return { successCount: 0, failureCount: message.tokens?.length || 0 };
+            return {
+                successCount: 0,
+                failureCount: message.tokens?.length || 0
+            };
         }
 
         return admin.messaging().sendEachForMulticast(message);
@@ -66,7 +123,7 @@ async function sendMulticastNotification(tokens, title, body, data = {}) {
     if (!tokens?.length || !firebaseReady) return false;
 
     try {
-        await messaging.sendEachForMulticast({
+        await admin.messaging().sendEachForMulticast({
             tokens,
             notification: { title, body },
             data
