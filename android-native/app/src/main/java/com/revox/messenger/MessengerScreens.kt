@@ -88,6 +88,63 @@ private fun formatChatTime(raw: String): String {
     }
 }
 
+private fun formatPresence(raw: String): String {
+    if (raw.isBlank()) return ""
+
+    val patterns = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'"
+    )
+
+    val date = patterns.firstNotNullOfOrNull { pattern ->
+        try {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = false
+            }.parse(raw)
+        } catch (_: Exception) {
+            null
+        }
+    } ?: return ""
+
+    val now = Calendar.getInstance()
+    val seen = Calendar.getInstance().apply { time = date }
+
+    fun dayStart(calendar: Calendar): Calendar =
+        (calendar.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+
+    val today = dayStart(now)
+    val seenDay = dayStart(seen)
+    val daysAgo = ((today.timeInMillis - seenDay.timeInMillis) /
+        (24L * 60L * 60L * 1000L)).toInt()
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
+
+    return when (daysAgo) {
+        0 -> "был(а) сегодня $time"
+        1 -> "был(а) вчера $time"
+        in 2..6 -> {
+            val weekday = when (seen.get(Calendar.DAY_OF_WEEK)) {
+                Calendar.MONDAY -> "пн"
+                Calendar.TUESDAY -> "вт"
+                Calendar.WEDNESDAY -> "ср"
+                Calendar.THURSDAY -> "чт"
+                Calendar.FRIDAY -> "пт"
+                Calendar.SATURDAY -> "сб"
+                else -> "вс"
+            }
+            "был(а) в $weekday $time"
+        }
+        else -> "был(а) ${SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()).format(date)}"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatListScreen(
@@ -613,6 +670,7 @@ fun ConversationScreen(
     chatId: Int,
     title: String,
     currentUserId: Int,
+    peerUserId: Int,
     onBack: () -> Unit,
     onAudioCall: () -> Unit,
     onVideoCall: () -> Unit
@@ -621,6 +679,8 @@ fun ConversationScreen(
     var draft by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var peerOnline by remember(chatId, peerUserId) { mutableStateOf(false) }
+    var peerLastSeen by remember(chatId, peerUserId) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     fun addMessage(message: JSONObject) {
@@ -630,7 +690,10 @@ fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(token, chatId) {
+    LaunchedEffect(token, chatId, peerUserId) {
+        if (peerUserId > 0) {
+            NativeSocket.emit("get_user_status", peerUserId)
+        }
         try {
             NativeSocket.emit("joinChat", JSONObject().put("chatId", chatId))
             messages = NativeApi.loadMessages(token, chatId).toObjects()
@@ -660,6 +723,26 @@ fun ConversationScreen(
                 }
             }
         }
+        val statusListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (data.optInt("userId") == peerUserId) {
+                peerOnline = data.optBoolean("online")
+                peerLastSeen = data.optString("last_seen")
+            }
+        }
+        val onlineListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (data.optInt("userId") == peerUserId) {
+                peerOnline = true
+            }
+        }
+        val offlineListener = Emitter.Listener { args ->
+            val data = args.firstOrNull() as? JSONObject ?: return@Listener
+            if (data.optInt("userId") == peerUserId) {
+                peerOnline = false
+                NativeSocket.emit("get_user_status", peerUserId)
+            }
+        }
         val readListener = Emitter.Listener { args ->
             val data = args.firstOrNull() as? JSONObject ?: return@Listener
             val readerId = data.optInt("userId")
@@ -677,16 +760,24 @@ fun ConversationScreen(
         }
         NativeSocket.on("new_message", messageListener)
         NativeSocket.on("messages_read", readListener)
+        NativeSocket.on("user_status", statusListener)
+        NativeSocket.on("user_online", onlineListener)
+        NativeSocket.on("user_offline", offlineListener)
         onDispose {
             NativeSocket.off("new_message")
             NativeSocket.off("messages_read")
+            NativeSocket.off("user_status", statusListener)
+            NativeSocket.off("user_online", onlineListener)
+            NativeSocket.off("user_offline", offlineListener)
             NativeSocket.emit("leaveChat", JSONObject().put("chatId", chatId))
         }
     }
 
     Column(
-        Modifier.fillMaxSize().background(RevOxColors.Background)
+        Modifier.fillMaxSize()
+            .background(RevOxColors.Background)
             .statusBarsPadding()
+            .imePadding()
     ) {
         Row(
             Modifier.fillMaxWidth().background(RevOxColors.Surface).padding(12.dp),
@@ -697,14 +788,26 @@ fun ConversationScreen(
             }
             Avatar(title)
             Spacer(Modifier.width(10.dp))
-            Text(
-                title,
-                color = RevOxColors.Primary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
+            Column(
                 modifier = Modifier.weight(1f),
-                maxLines = 1
-            )
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    title,
+                    color = RevOxColors.Primary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Text(
+                    if (peerOnline) "в сети"
+                    else formatPresence(peerLastSeen).ifBlank { "не в сети" },
+                    color = if (peerOnline) RevOxColors.Online
+                    else RevOxColors.Secondary,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+            }
             IconButton(
                 onClick = onAudioCall,
                 modifier = Modifier

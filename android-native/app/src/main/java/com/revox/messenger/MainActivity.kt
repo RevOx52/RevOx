@@ -652,6 +652,7 @@ private fun RevOxApp(
                     chatId = activeChatId,
                     title = activeChatTitle,
                     currentUserId = NativeApi.userId(context),
+                    peerUserId = activeChatUserId,
                     onBack = { goBack() },
                     onAudioCall = { requestOutgoingCall(false) },
                     onVideoCall = { requestOutgoingCall(true) }

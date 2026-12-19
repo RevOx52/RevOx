@@ -186,7 +186,7 @@ fun VoiceComposer(
     }
 
     Row(
-        Modifier.fillMaxWidth().imePadding().padding(10.dp),
+        Modifier.fillMaxWidth().padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (previewFile != null && !recording) {
@@ -312,7 +312,7 @@ fun VoiceComposer(
                     Icon(
                         Icons.Filled.Send,
                         contentDescription = "Отправить",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -361,7 +361,7 @@ fun VoiceComposer(
                 Icon(
                     Icons.Filled.Mic,
                     contentDescription = "Запись голосового сообщения",
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
