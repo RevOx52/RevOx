@@ -1,8 +1,17 @@
 require("dotenv").config();
 
-const admin = require("firebase-admin");
+const {
+    initializeApp,
+    cert,
+    getApps
+} = require("firebase-admin/app");
+
+const {
+    getMessaging
+} = require("firebase-admin/messaging");
 
 let firebaseReady = false;
+let messagingInstance = null;
 
 function validateServiceAccount(account) {
     if (!account || typeof account !== "object" || Array.isArray(account)) {
@@ -49,14 +58,15 @@ try {
 
     console.log("[Firebase] Stage 4: creating certificate");
 
-    const credential = admin.credential.cert(serviceAccount);
+    const credential = cert(serviceAccount);
 
     console.log("[Firebase] Stage 5: initializing Admin SDK");
 
-    if (!admin.apps.length) {
-        admin.initializeApp({ credential });
-    }
+    const app = getApps().length
+        ? getApps()[0]
+        : initializeApp({ credential });
 
+    messagingInstance = getMessaging(app);
     firebaseReady = true;
 
     console.log(
@@ -65,6 +75,7 @@ try {
     );
 } catch (error) {
     firebaseReady = false;
+    messagingInstance = null;
 
     console.error("[Firebase] INITIALIZATION FAILED:", error.message);
     console.error("[Firebase] STACK:", error.stack || "No stack available");
@@ -72,19 +83,19 @@ try {
 
 const messaging = {
     async send(message) {
-        if (!firebaseReady) return false;
-        return admin.messaging().send(message);
+        if (!firebaseReady || !messagingInstance) return false;
+        return messagingInstance.send(message);
     },
 
     async sendEachForMulticast(message) {
-        if (!firebaseReady) {
+        if (!firebaseReady || !messagingInstance) {
             return {
                 successCount: 0,
                 failureCount: message.tokens?.length || 0
             };
         }
 
-        return admin.messaging().sendEachForMulticast(message);
+        return messagingInstance.sendEachForMulticast(message);
     }
 };
 
@@ -97,6 +108,7 @@ async function sendNotification(token, title, body, data = {}) {
             notification: { title, body },
             data
         });
+
         return true;
     } catch (error) {
         console.error("[Firebase] Notification error:", error.message);
@@ -108,11 +120,12 @@ async function sendMulticastNotification(tokens, title, body, data = {}) {
     if (!tokens?.length || !firebaseReady) return false;
 
     try {
-        await admin.messaging().sendEachForMulticast({
+        await messaging.sendEachForMulticast({
             tokens,
             notification: { title, body },
             data
         });
+
         return true;
     } catch (error) {
         console.error("[Firebase] Multicast error:", error.message);
@@ -121,7 +134,6 @@ async function sendMulticastNotification(tokens, title, body, data = {}) {
 }
 
 module.exports = {
-    admin,
     messaging: () => messaging,
     sendNotification,
     sendMulticastNotification
