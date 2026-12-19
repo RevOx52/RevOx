@@ -4,84 +4,70 @@ const admin = require("firebase-admin");
 
 let firebaseReady = false;
 
-function describeServiceAccount(serviceAccount) {
-    if (
-        !serviceAccount ||
-        typeof serviceAccount !== "object" ||
-        Array.isArray(serviceAccount)
-    ) {
-        return "JSON root must be an object";
+function validateServiceAccount(account) {
+    if (!account || typeof account !== "object" || Array.isArray(account)) {
+        throw new Error("JSON root must be an object");
     }
 
     const required = ["project_id", "client_email", "private_key"];
-    const missing = required.filter((key) => {
-        return (
-            typeof serviceAccount[key] !== "string" ||
-            !serviceAccount[key].trim()
-        );
-    });
+    const missing = required.filter(
+        key => typeof account[key] !== "string" || !account[key].trim()
+    );
 
     if (missing.length) {
-        return "Missing or empty required fields: " + missing.join(", ");
+        throw new Error("Missing required fields: " + missing.join(", "));
     }
+
+    account.private_key = account.private_key.replace(/\\n/g, "\n");
 
     if (
-        !serviceAccount.private_key.includes("-----BEGIN PRIVATE KEY-----") ||
-        !serviceAccount.private_key.includes("-----END PRIVATE KEY-----")
+        !account.private_key.includes("-----BEGIN PRIVATE KEY-----") ||
+        !account.private_key.includes("-----END PRIVATE KEY-----")
     ) {
-        return "private_key is present but is not a valid PEM private key";
+        throw new Error("private_key has an invalid PEM format");
     }
 
-    return null;
+    return account;
 }
 
 try {
+    console.log("[Firebase] Stage 1: reading environment");
+
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 
     if (!raw || !raw.trim()) {
-        console.warn(
-            "Firebase is not configured: FIREBASE_SERVICE_ACCOUNT is empty; push notifications are disabled"
-        );
-    } else {
-        let serviceAccount;
-
-        try {
-            serviceAccount = JSON.parse(raw);
-        } catch {
-            throw new Error("FIREBASE_SERVICE_ACCOUNT is not valid JSON");
-        }
-
-        const validationError = describeServiceAccount(serviceAccount);
-
-        if (validationError) {
-            throw new Error(
-                "Invalid FIREBASE_SERVICE_ACCOUNT: " + validationError
-            );
-        }
-
-        serviceAccount.private_key =
-            serviceAccount.private_key.replace(/\\n/g, "\n");
-
-        if (!admin.apps.length) {
-            admin.initializeApp({
-                credential: admin.credential.cert(serviceAccount)
-            });
-        }
-
-        firebaseReady = true;
-
-        console.log(
-            "Firebase Admin initialized for project:",
-            serviceAccount.project_id
-        );
+        throw new Error("FIREBASE_SERVICE_ACCOUNT is empty");
     }
+
+    console.log("[Firebase] Stage 2: parsing JSON");
+
+    const serviceAccount = JSON.parse(raw);
+
+    console.log("[Firebase] Stage 3: validating service account");
+
+    validateServiceAccount(serviceAccount);
+
+    console.log("[Firebase] Stage 4: creating certificate");
+
+    const credential = admin.credential.cert(serviceAccount);
+
+    console.log("[Firebase] Stage 5: initializing Admin SDK");
+
+    if (!admin.apps.length) {
+        admin.initializeApp({ credential });
+    }
+
+    firebaseReady = true;
+
+    console.log(
+        "[Firebase] Admin initialized. Project:",
+        serviceAccount.project_id
+    );
 } catch (error) {
     firebaseReady = false;
 
-    console.error(
-        "Firebase initialization failed; push notifications disabled:",
-        error.message
-    );
+    console.error("[Firebase] INITIALIZATION FAILED:", error.message);
+    console.error("[Firebase] STACK:", error.stack || "No stack available");
 }
 
 const messaging = {
@@ -111,10 +97,9 @@ async function sendNotification(token, title, body, data = {}) {
             notification: { title, body },
             data
         });
-
         return true;
     } catch (error) {
-        console.error("Firebase notification error:", error.message);
+        console.error("[Firebase] Notification error:", error.message);
         return false;
     }
 }
@@ -128,10 +113,9 @@ async function sendMulticastNotification(tokens, title, body, data = {}) {
             notification: { title, body },
             data
         });
-
         return true;
     } catch (error) {
-        console.error("Firebase multicast error:", error.message);
+        console.error("[Firebase] Multicast error:", error.message);
         return false;
     }
 }
