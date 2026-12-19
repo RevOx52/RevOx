@@ -63,9 +63,22 @@ class MainActivity : ComponentActivity() {
         var pendingCallPayload by mutableStateOf<JSONObject?>(null)
             private set
 
+        @Volatile
+        var isForeground: Boolean = false
+
         fun clearPendingCall() {
             pendingCallPayload = null
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        isForeground = true
+    }
+
+    override fun onStop() {
+        isForeground = false
+        super.onStop()
     }
 
     private fun readIncomingCall(intent: android.content.Intent?) {

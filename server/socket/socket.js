@@ -460,33 +460,34 @@ function initSocket(server) {
                     video: isVideoCall
                 });
 
-                // Если получатель не подключён, отправляем push-уведомление.
-                if (!isUserOnline(targetUserId)) {
-                    try {
-                        const recipientRows = await database.query(
-                            "SELECT push_token FROM users WHERE id = $1 LIMIT 1",
-                            [targetUserId]
-                        );
-                        const pushToken = recipientRows[0]?.push_token;
+                // Отправляем data-only push всегда: Socket.IO может оставаться
+                // подключённым, даже когда Android-приложение свёрнуто.
+                try {
+                    const recipientRows = await database.query(
+                        "SELECT push_token FROM users WHERE id = $1 LIMIT 1",
+                        [targetUserId]
+                    );
+                    const pushToken = recipientRows[0]?.push_token;
 
-                        if (pushToken) {
-                            await firebase.sendNotification(
-                                pushToken,
-                                isVideoCall ? "Входящий видеозвонок" : "Входящий аудиозвонок",
-                                `Вызов от пользователя: ${fromUserName}`,
-                                {
-                                    type: "incoming_call",
-                                    chatId: String(chatId),
-                                    callId,
-                                    fromUserId: String(userId),
-                                    fromUserName: String(fromUserName),
-                                    video: String(isVideoCall)
-                                }
-                            );
-                        }
-                    } catch (pushError) {
-                        console.error("Incoming call push failed:", pushError.message);
+                    if (pushToken) {
+                        await firebase.messaging().send({
+                            token: pushToken,
+                            data: {
+                                type: "incoming_call",
+                                chatId: String(chatId),
+                                callId: String(callId),
+                                fromUserId: String(userId),
+                                fromUserName: String(fromUserName),
+                                video: String(isVideoCall)
+                            },
+                            android: {
+                                priority: "high",
+                                ttl: 45000
+                            }
+                        });
                     }
+                } catch (pushError) {
+                    console.error("Incoming call push failed:", pushError.message);
                 }
             } catch (error) {
                 console.error("Call invite failed:", error.message);

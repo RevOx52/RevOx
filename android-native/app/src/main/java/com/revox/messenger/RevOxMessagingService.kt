@@ -45,6 +45,10 @@ class RevOxMessagingService : FirebaseMessagingService() {
                 "Новое уведомление"
             }
 
+        // На переднем плане входящий вызов показывает само приложение.
+        // В фоне показываем системное уведомление из FCM.
+        if (isCall && MainActivity.isForeground) return
+
         showNotification(title, body, data, isCall)
     }
 
