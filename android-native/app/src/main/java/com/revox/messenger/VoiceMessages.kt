@@ -2,6 +2,7 @@ package com.revox.messenger
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Context
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -59,7 +60,15 @@ fun VoiceComposer(
 
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
-    var previewFile by remember { mutableStateOf<File?>(null) }
+    val voiceDraftPrefs = remember(context, chatId) {
+        context.getSharedPreferences("revox_voice_drafts", Context.MODE_PRIVATE)
+    }
+    var previewFile by remember(chatId) {
+        val savedPath = voiceDraftPrefs.getString(chatId.toString(), null)
+        mutableStateOf(
+            savedPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
+        )
+    }
     var recording by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
@@ -101,6 +110,7 @@ fun VoiceComposer(
         recordingFile?.delete()
         recordingFile = null
         previewFile = null
+        voiceDraftPrefs.edit().remove(chatId.toString()).apply()
         locked = false
         waveform.clear()
     }
@@ -131,6 +141,7 @@ fun VoiceComposer(
             recorder = active
             recordingFile = file
             previewFile = null
+            voiceDraftPrefs.edit().remove(chatId.toString()).apply()
             startedAt = System.currentTimeMillis()
             elapsed = 0L
             locked = false
@@ -160,6 +171,9 @@ fun VoiceComposer(
             return
         }
         previewFile = file
+        voiceDraftPrefs.edit()
+            .putString(chatId.toString(), file.absolutePath)
+            .apply()
     }
 
     LaunchedEffect(recording) {
@@ -180,8 +194,13 @@ fun VoiceComposer(
         onDispose {
             try { recorder?.stop() } catch (_: Exception) {}
             try { recorder?.release() } catch (_: Exception) {}
-            recordingFile?.delete()
-            previewFile?.delete()
+            val activeFile = recordingFile
+            if (activeFile != null &&
+                previewFile?.absolutePath != activeFile.absolutePath
+            ) {
+                activeFile.delete()
+            }
+            // Готовый предпросмотр сохраняем при выходе из чата.
         }
     }
 
@@ -239,6 +258,7 @@ fun VoiceComposer(
                             message.put("is_read", false)
                             onVoiceSent(message)
                             file.delete()
+                            voiceDraftPrefs.edit().remove(chatId.toString()).apply()
                             previewFile = null
                             recordingFile = null
                             waveform.clear()
@@ -250,7 +270,17 @@ fun VoiceComposer(
                     }
                 }
             ) {
-                Text(if (uploading) "..." else "Отправить")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(if (uploading) "Отправка..." else "Отправить ГС")
+                }
             }
         } else if (recording) {
             Text(

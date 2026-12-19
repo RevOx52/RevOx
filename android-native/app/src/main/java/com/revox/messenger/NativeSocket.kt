@@ -81,6 +81,10 @@ object NativeSocket {
         socket?.emit(event, data)
     }
 
+    fun emit(event: String, data: Int) {
+        socket?.emit(event, data)
+    }
+
     fun isConnected(): Boolean = socket?.connected() == true
 
     @Synchronized
