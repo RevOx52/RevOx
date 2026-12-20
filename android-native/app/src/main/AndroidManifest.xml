@@ -17,7 +17,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:label="RevOx"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/Theme.RevOx.Starting"
         android:usesCleartextTraffic="false">
 
         <service

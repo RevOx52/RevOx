@@ -682,25 +682,37 @@ fun ConversationScreen(
     var peerOnline by remember(chatId, peerUserId) { mutableStateOf(false) }
     var peerLastSeen by remember(chatId, peerUserId) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     fun addMessage(message: JSONObject) {
         val id = message.optInt("id")
-        if (id > 0 && messages.none { it.optInt("id") == id }) {
-            messages = messages + message
+        if (id > 0) {
+            val merged = messages.associateBy { it.optInt("id") }.toMutableMap()
+            merged[id] = JSONObject(message.toString())
+            messages = merged.values.sortedBy { it.optInt("id") }
+            scope.launch { MessageCache.save(context, currentUserId, chatId, listOf(message)) }
         }
     }
 
-    LaunchedEffect(token, chatId, peerUserId) {
-        if (peerUserId > 0) {
-            NativeSocket.emit("get_user_status", peerUserId)
+    LaunchedEffect(token, chatId, peerUserId, currentUserId) {
+        if (peerUserId > 0) NativeSocket.emit("get_user_status", peerUserId)
+        val cached = runCatching {
+            MessageCache.load(context, currentUserId, chatId)
+        }.getOrDefault(emptyList())
+        if (cached.isNotEmpty()) {
+            messages = cached
+            loading = false
         }
         try {
             NativeSocket.emit("joinChat", JSONObject().put("chatId", chatId))
-            messages = NativeApi.loadMessages(token, chatId).toObjects()
-            val lastId = messages.lastOrNull()?.optInt("id") ?: 0
+            val remote = NativeApi.loadMessages(token, chatId).toObjects()
+            MessageCache.save(context, currentUserId, chatId, remote)
+            messages = (messages + remote).associateBy { it.optInt("id") }
+                .values.sortedBy { it.optInt("id") }
+            val lastId = remote.lastOrNull()?.optInt("id") ?: 0
             if (lastId > 0) NativeApi.markRead(token, chatId, lastId)
         } catch (e: Exception) {
-            error = e.message ?: "Не удалось загрузить сообщения"
+            if (cached.isEmpty()) error = e.message ?: "Нет соединения. История появится после подключения."
         } finally {
             loading = false
         }
@@ -751,11 +763,9 @@ fun ConversationScreen(
                 messages = messages.map { message ->
                     if (message.optInt("sender_id") == currentUserId &&
                         message.optInt("id") <= upToMessageId
-                    ) {
-                        message.put("is_read", true)
-                    }
-                    message
+                    ) JSONObject(message.toString()).put("is_read", true) else message
                 }
+                scope.launch { MessageCache.save(context, currentUserId, chatId, messages) }
             }
         }
         NativeSocket.on("new_message", messageListener)
@@ -764,8 +774,8 @@ fun ConversationScreen(
         NativeSocket.on("user_online", onlineListener)
         NativeSocket.on("user_offline", offlineListener)
         onDispose {
-            NativeSocket.off("new_message")
-            NativeSocket.off("messages_read")
+            NativeSocket.off("new_message", messageListener)
+            NativeSocket.off("messages_read", readListener)
             NativeSocket.off("user_status", statusListener)
             NativeSocket.off("user_online", onlineListener)
             NativeSocket.off("user_offline", offlineListener)

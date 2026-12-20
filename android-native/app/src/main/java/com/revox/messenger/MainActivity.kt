@@ -6,6 +6,7 @@ import android.app.Activity
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +65,9 @@ class MainActivity : ComponentActivity() {
             private set
 
         @Volatile
+        var startupComplete: Boolean = false
+
+        @Volatile
         var isForeground: Boolean = false
 
         fun clearPendingCall() {
@@ -102,6 +106,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupComplete = false
+        installSplashScreen().setKeepOnScreenCondition { !startupComplete }
         super.onCreate(savedInstanceState)
         readIncomingCall(intent)
 
@@ -237,31 +243,36 @@ private fun RevOxApp(
     var isAuthenticating by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val savedToken = NativeApi.token(context)
+        try {
+            val savedToken = NativeApi.token(context)
 
-        if (savedToken.isNotBlank()) {
-            page = Page.CHATS
-            NativeSocket.connect(savedToken)
+            if (savedToken.isBlank()) {
+                page = Page.AUTH
+            } else {
+                page = Page.CHATS
+                NativeSocket.connect(savedToken)
 
-            try {
-                val user = NativeApi.loadMe(savedToken)
-                NativeApi.saveSession(context, savedToken, user)
-            } catch (e: NativeApiException) {
-                if (e.statusCode == 401) {
-                    NativeApi.clearSession(context)
-                    NativeSocket.disconnect()
-                    page = Page.AUTH
-                    authMessage = "Сессия завершена. Войди снова."
-                } else {
-                    snackbarHostState.showSnackbar(
-                        "Не удалось проверить сессию. Попробуй позже."
-                    )
+                try {
+                    val user = kotlinx.coroutines.withTimeoutOrNull(1800L) {
+                        NativeApi.loadMe(savedToken)
+                    }
+
+                    if (user != null) {
+                        NativeApi.saveSession(context, savedToken, user)
+                    }
+                } catch (e: NativeApiException) {
+                    if (e.statusCode == 401) {
+                        NativeApi.clearSession(context)
+                        NativeSocket.disconnect()
+                        page = Page.AUTH
+                        authMessage = "Сессия завершена. Войди снова."
+                    }
+                } catch (_: Exception) {
+                    // При временной сетевой ошибке сохраняем локальную сессию.
                 }
-            } catch (e: Exception) {
-                snackbarHostState.showSnackbar(
-                    "Нет соединения. Сохранённая сессия оставлена."
-                )
             }
+        } finally {
+            MainActivity.startupComplete = true
         }
     }
 
@@ -1400,100 +1411,107 @@ private fun BottomNavigation(
         Page.CALLS to "Звонки",
         Page.PROFILE to "Профиль"
     )
-
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .height(76.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = RevOxColors.Surface.copy(alpha = 0.88f),
-        border = BorderStroke(
-            1.dp,
-            RevOxColors.Border.copy(alpha = 0.75f)
-        ),
-        shadowElevation = 12.dp
+        modifier = modifier.fillMaxWidth().padding(horizontal = 18.dp).height(62.dp),
+        shape = RoundedCornerShape(21.dp),
+        color = RevOxColors.Surface.copy(alpha = 0.94f),
+        border = BorderStroke(0.8.dp, RevOxColors.Border.copy(alpha = 0.65f)),
+        shadowElevation = 7.dp
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 5.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { (page, label) ->
                 val active = selected == page
-
-                val filledIcon = when (page) {
-                    Page.CHATS -> Icons.Filled.Chat
-                    Page.CONTACTS -> Icons.Filled.PeopleAlt
-                    Page.CALLS -> Icons.Filled.Call
-                    else -> Icons.Filled.Person
-                }
-
-                val outlineIcon = when (page) {
-                    Page.CHATS -> Icons.Outlined.ChatBubbleOutline
-                    Page.CONTACTS -> Icons.Outlined.People
-                    Page.CALLS -> Icons.Outlined.Call
-                    else -> Icons.Outlined.PersonOutline
-                }
-
+                val tint = if (active) RevOxColors.Primary else RevOxColors.Secondary
                 val scale by animateFloatAsState(
-                    targetValue = if (active) 1.06f else 1f,
-                    animationSpec = tween(220),
-                    label = "navigation_scale"
+                    targetValue = if (active) 1.04f else 1f,
+                    animationSpec = tween(180),
+                    label = "revox_nav_scale"
                 )
-
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { onSelect(page) },
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp)).clickable { onSelect(page) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        modifier = Modifier
-                            .width(58.dp)
-                            .height(37.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(
-                                if (active)
-                                    RevOxColors.Accent.copy(alpha = 0.17f)
-                                else
-                                    Color.Transparent
-                            ),
+                        modifier = Modifier.size(width = 42.dp, height = 31.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (active) RevOxColors.Primary.copy(alpha = 0.075f) else Color.Transparent),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (active) filledIcon else outlineIcon,
-                            contentDescription = label,
-                            tint = if (active)
-                                RevOxColors.Accent
-                            else
-                                RevOxColors.Secondary,
-                            modifier = Modifier
-                                .size(23.dp)
-                                .scale(scale)
-                        )
+                        RevOxNavigationGlyph(page, tint, Modifier.size(21.dp).scale(scale))
                     }
-
-                    Spacer(Modifier.height(2.dp))
-
                     Text(
-                        text = label,
-                        color = if (active)
-                            RevOxColors.Accent
-                        else
-                            RevOxColors.Secondary,
-                        fontSize = 10.sp,
-                        fontWeight = if (active)
-                            FontWeight.SemiBold
-                        else
-                            FontWeight.Normal
+                        text = label, color = tint, fontSize = 9.sp, lineHeight = 11.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RevOxNavigationGlyph(page: Page, tint: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = 1.75.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        val w = size.width
+        val h = size.height
+        val path = androidx.compose.ui.graphics.Path()
+        when (page) {
+            Page.CHATS -> {
+                path.moveTo(w*.18f,h*.20f)
+                path.quadraticTo(w*.18f,h*.14f,w*.26f,h*.14f)
+                path.lineTo(w*.76f,h*.14f)
+                path.quadraticTo(w*.84f,h*.14f,w*.84f,h*.22f)
+                path.lineTo(w*.84f,h*.68f)
+                path.quadraticTo(w*.84f,h*.76f,w*.76f,h*.76f)
+                path.lineTo(w*.40f,h*.76f)
+                path.lineTo(w*.24f,h*.90f)
+                path.lineTo(w*.27f,h*.76f)
+                path.quadraticTo(w*.18f,h*.75f,w*.18f,h*.66f)
+                path.close()
+                drawPath(path,tint,style=stroke)
+                drawLine(tint,androidx.compose.ui.geometry.Offset(w*.33f,h*.36f),androidx.compose.ui.geometry.Offset(w*.69f,h*.36f),1.45.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tint,androidx.compose.ui.geometry.Offset(w*.33f,h*.53f),androidx.compose.ui.geometry.Offset(w*.61f,h*.53f),1.45.dp.toPx(),cap=androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            Page.CONTACTS -> {
+                drawCircle(tint,w*.14f,androidx.compose.ui.geometry.Offset(w*.39f,h*.34f),style=stroke)
+                drawCircle(tint,w*.115f,androidx.compose.ui.geometry.Offset(w*.70f,h*.40f),style=stroke)
+                path.moveTo(w*.12f,h*.83f)
+                path.cubicTo(w*.14f,h*.62f,w*.28f,h*.56f,w*.42f,h*.56f)
+                path.cubicTo(w*.58f,h*.56f,w*.68f,h*.66f,w*.69f,h*.83f)
+                path.moveTo(w*.64f,h*.60f)
+                path.cubicTo(w*.80f,h*.58f,w*.91f,h*.68f,w*.92f,h*.82f)
+                drawPath(path,tint,style=stroke)
+            }
+            Page.CALLS -> {
+                path.moveTo(w*.28f,h*.16f)
+                path.lineTo(w*.18f,h*.23f)
+                path.cubicTo(w*.17f,h*.47f,w*.52f,h*.83f,w*.76f,h*.82f)
+                path.lineTo(w*.84f,h*.70f)
+                path.lineTo(w*.63f,h*.56f)
+                path.lineTo(w*.51f,h*.67f)
+                path.cubicTo(w*.39f,h*.60f,w*.34f,h*.51f,w*.30f,h*.39f)
+                path.lineTo(w*.41f,h*.28f)
+                path.close()
+                drawPath(path,tint,style=stroke)
+            }
+            else -> {
+                drawCircle(tint,w*.18f,androidx.compose.ui.geometry.Offset(w*.5f,h*.31f),style=stroke)
+                path.moveTo(w*.16f,h*.88f)
+                path.cubicTo(w*.17f,h*.65f,w*.31f,h*.56f,w*.5f,h*.56f)
+                path.cubicTo(w*.69f,h*.56f,w*.83f,h*.65f,w*.84f,h*.88f)
+                drawPath(path,tint,style=stroke)
             }
         }
     }
