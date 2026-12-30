@@ -332,7 +332,7 @@ fun VoiceComposer(
             if (draft.isNotBlank()) {
                 Box(
                     Modifier
-                        .size(44.dp)
+                        .size(46.dp)
                         .background(RevOxColors.Accent, CircleShape)
                         .clickable(enabled = !uploading) {
                             onSendText()
@@ -346,14 +346,11 @@ fun VoiceComposer(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-
-                Spacer(Modifier.width(6.dp))
-            }
-
-            Box(
-                Modifier.size(46.dp)
-                    .background(RevOxColors.Accent, CircleShape)
-                    .pointerInput(Unit) {
+            } else {
+                Box(
+                    Modifier.size(46.dp)
+                        .background(RevOxColors.Accent, CircleShape)
+                        .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val longPress = awaitLongPressOrCancellation(down.id)
@@ -369,11 +366,11 @@ fun VoiceComposer(
                                     val dx = change.position.x - down.position.x
                                     val dy = change.position.y - down.position.y
 
-                                    if (!didLock && dy < -85f) {
+                                    if (!didLock && dy < -85.dp.toPx()) {
                                         didLock = true
                                         locked = true
                                     }
-                                    if (dx < -110f) {
+                                    if (dx < -110.dp.toPx()) {
                                         cancelRecording()
                                         break
                                     }

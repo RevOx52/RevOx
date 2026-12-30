@@ -787,6 +787,7 @@ fun ConversationScreen(
         Modifier.fillMaxSize()
             .background(RevOxColors.Background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
     ) {
         Row(

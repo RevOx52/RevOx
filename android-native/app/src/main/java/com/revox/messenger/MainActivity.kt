@@ -122,11 +122,9 @@ class MainActivity : ComponentActivity() {
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        WindowInsetsControllerCompat(window, window.decorView).show(
+            WindowInsetsCompat.Type.systemBars()
+        )
 
         setContent {
             val uiPreferences = remember {
@@ -292,7 +290,23 @@ private fun RevOxApp(
     }
     var pendingIncomingCall by remember { mutableStateOf<JSONObject?>(null) }
     var pendingOutgoingCall by remember { mutableStateOf<JSONObject?>(null) }
+    var activeCall by remember { mutableStateOf(NativeCallManager.currentCall()) }
     val incomingPermissionScope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        NativeCallManager.onStateChanged = { state ->
+            activeCall = state
+        }
+        NativeCallManager.onError = { message ->
+            incomingPermissionScope.launch {
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+        onDispose {
+            NativeCallManager.onStateChanged = null
+            NativeCallManager.onError = null
+        }
+    }
 
     val incomingPermissionLauncher =
         rememberLauncherForActivityResult(
@@ -729,7 +743,28 @@ private fun RevOxApp(
             }
         }
 
-        if (isMain && page != Page.SETTINGS && page != Page.SESSIONS && page != Page.CHAT) {
+        activeCall?.let { call ->
+            val callStatus = when (call.status) {
+                "calling" -> "Вызов..."
+                "connecting" -> "Подключение..."
+                "active" -> "На связи"
+                else -> call.status
+            }
+            ActiveCallScreen(
+                name = call.peerName,
+                status = callStatus,
+                duration = "",
+                isVideo = call.video,
+                microphoneEnabled = call.microphoneEnabled,
+                cameraEnabled = call.cameraEnabled,
+                onMicrophoneToggle = { NativeCallManager.toggleMicrophone() },
+                onCameraToggle = { NativeCallManager.toggleCamera() },
+                onSwitchCamera = { NativeCallManager.switchCamera() },
+                onEndCall = { NativeCallManager.endCall() }
+            )
+        }
+
+        if (activeCall == null && isMain && page != Page.SETTINGS && page != Page.SESSIONS && page != Page.CHAT) {
             BottomNavigation(
                 selected = page,
                 onSelect = { selectTab(it) },

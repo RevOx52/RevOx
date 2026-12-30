@@ -368,7 +368,7 @@ object NativeCallManager {
     private suspend fun createOffer() {
         val connection = peer ?: throw Exception("PeerConnection не создан")
         val offer = createDescription(connection, true)
-        connection.setLocalDescription(SimpleSdpObserver(), offer)
+        setLocalDescription(connection, offer)
         sendDescription("offer", offer)
         updateState("connecting")
     }
@@ -404,7 +404,7 @@ object NativeCallManager {
 
                 if (type == SessionDescription.Type.OFFER) {
                     val answer = createDescription(connection, false)
-                    connection.setLocalDescription(SimpleSdpObserver(), answer)
+                    setLocalDescription(connection, answer)
                     sendDescription("answer", answer)
                     updateState("connecting")
                 } else {
@@ -434,6 +434,32 @@ object NativeCallManager {
         }
         if (offer) connection.createOffer(observer, MediaConstraints())
         else connection.createAnswer(observer, MediaConstraints())
+    }
+
+    private suspend fun setLocalDescription(
+        connection: PeerConnection,
+        description: SessionDescription
+    ) = kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+        connection.setLocalDescription(object : SdpObserver {
+            override fun onCreateSuccess(value: SessionDescription?) {}
+            override fun onSetSuccess() {
+                continuation.resumeWith(Result.success(Unit))
+            }
+            override fun onCreateFailure(error: String?) {
+                if (continuation.isActive) {
+                    continuation.resumeWith(Result.failure(
+                        Exception(error ?: "Не удалось создать локальное SDP")
+                    ))
+                }
+            }
+            override fun onSetFailure(error: String?) {
+                if (continuation.isActive) {
+                    continuation.resumeWith(Result.failure(
+                        Exception(error ?: "Не удалось установить локальное SDP")
+                    ))
+                }
+            }
+        }, description)
     }
 
     private suspend fun setRemoteDescription(
