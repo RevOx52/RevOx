@@ -396,6 +396,8 @@ fun VoiceComposer(
     }
 }
 
+}
+
 @Composable
 private fun Waveform(
     values: List<Float>,
